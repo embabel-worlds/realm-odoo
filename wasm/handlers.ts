@@ -179,24 +179,23 @@ export class OdooCustomer extends OdooCustomerCommands {
   }
 
   /**
-   * This company's group: its parent company (null at the top), and every company Odoo files
-   * beneath it up to four levels down, as OdooCompanyGroupById reads them (SUBSIDIARY_OF up,
-   * HAS_SUBSIDIARY down), each with its depth and the chain of names that reaches it. Companies
-   * only; a person has no group.
+   * This company's group: its parent company (null at the top, SUBSIDIARY_OF one hop up) and the
+   * companies Odoo files directly beneath it (HAS_SUBSIDIARY one hop down), by name. One level
+   * each way: a subsidiary's own subsidiaries are its group(). Companies only; a person has no
+   * group.
    */
   async group() {
     const id = ids(this.id).text;
     const COMPANY = "MATCH (book:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.id = $id";
-    /* Two reads, not the group view: the view's two optional hops together report a failed probe for a company with no parent. */
+    /* Two reads: the parent is optional, and a company with no parent must still answer with its subsidiaries. */
     const up = await read(this.gateway, "this company's parent",
       `${COMPANY} OPTIONAL MATCH (c:OdooCustomer)-[:SUBSIDIARY_OF]->(p:OdooCustomer)
        RETURN c.id AS companyId, c.name AS company, c.website AS website, p.id AS parentId, p.name AS parent LIMIT ${CAP}`, { id });
     if (up.length === 0) throw new Error(`${text(this.name) ?? this.id} is not a company Odoo knows, so it has no group`);
     const down = await read(this.gateway, "this company's subsidiaries",
-      `${COMPANY} MATCH path = (c:OdooCustomer)-[:HAS_SUBSIDIARY*1..4]->(s:OdooCustomer)
-       RETURN s.id AS id, s.name AS name, s.website AS website, s.relationship AS relationship,
-              length(path) AS depth, [n IN nodes(path) | n.name] AS chain
-       ORDER BY depth, name LIMIT ${CAP}`, { id });
+      `${COMPANY} MATCH (c:OdooCustomer)-[:HAS_SUBSIDIARY]->(s:OdooCustomer)
+       RETURN s.id AS id, s.name AS name, s.website AS website, s.relationship AS relationship
+       ORDER BY name, id LIMIT ${CAP}`, { id });
     const head = up[0];
     return {
       company: { id: text(head.companyId), name: text(head.company), website: text(head.website) },
@@ -206,8 +205,6 @@ export class OdooCustomer extends OdooCustomerCommands {
         name: text(r.name),
         website: text(r.website),
         relationship: text(r.relationship),
-        depth: num(r.depth),
-        chain: Array.isArray(r.chain) ? r.chain.map(text) : [],
       })),
     };
   }

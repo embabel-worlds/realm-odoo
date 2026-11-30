@@ -78,14 +78,16 @@ test("attention: picked up when anything is scheduled on the account or its deal
   assertOwnReads(g);
 });
 
-test("group reads the parent and up to four levels of subsidiaries", async () => {
+test("group reads the parent one hop up and the direct subsidiaries one hop down", async () => {
   const g = stubGateway([
     ["SUBSIDIARY_OF", { rows: [{ companyId: "42", company: "Acme", parentId: null }] }],
-    ["HAS_SUBSIDIARY*1..4", { rows: [{ id: "43", name: "Acme UK", depth: 1, chain: ["Acme", "Acme UK"] }] }],
+    ["HAS_SUBSIDIARY]", { rows: [{ id: "43", name: "Acme UK", relationship: "customer" }, { id: "44", name: "Acme US" }] }],
   ]);
   const r = await instance(OdooCustomer, { id: "42" }, g).group();
   assert.equal(r.parent, null);
-  assert.deepEqual(r.subsidiaries.map((s) => [s.id, s.depth, s.chain]), [["43", 1, ["Acme", "Acme UK"]]]);
+  assert.deepEqual(r.subsidiaries.map((s) => [s.id, s.name, s.relationship]), [["43", "Acme UK", "customer"], ["44", "Acme US", null]]);
+  assert.deepEqual(g.sent.map((s) => s.params), [{ id: "42" }, { id: "42" }]);
+  for (const { cypher } of g.sent) assert.ok(!/\*\d|\[\s*\w+\s+IN\b/.test(cypher), `fixed-length, no list comprehension: ${cypher}`);
   assertOwnReads(g);
   await assert.rejects(() => instance(OdooCustomer, { id: "42" }, stubGateway([["SUBSIDIARY_OF", { rows: [] }]])).group(), /not a company/);
 });

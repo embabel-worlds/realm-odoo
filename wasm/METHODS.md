@@ -25,8 +25,8 @@ the questions people ask about a record, and keep the rules behind those answers
   FollowUp is that an account with a follow-up has been picked up and one with none has not.
   Activities on the partner and on its deals both count. Overdue activities are those due before
   asOf. Done activities leave Odoo, so every activity found is still to do.
-- `group()` gives the company's parent and its subsidiaries, up to four levels down, the way
-  OdooCompanyGroupById reads them. A group is itself a concept the business uses.
+- `group()` gives the company's parent and the companies filed directly beneath it, one level
+  each way. A group is itself a concept the business uses.
 
 **OdooLead**, for a deal owner and their manager:
 
