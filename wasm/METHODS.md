@@ -1,50 +1,53 @@
 # Methods on the Odoo types
 
-Find a customer, a deal or a person with Virtual Cypher, then ask it. The classes in
-`handlers.ts` are the types; each public method is something the object can answer about itself.
-Every method reads this realm's own types through its own producers, by the object's id, so a
-method is a keyed read and never a sweep of the book.
+Find a customer, a deal or an invoice with Virtual Cypher, then ask it what the business wants to
+know about it. Each method applies a rule this realm or the business vocabulary already declares,
+and its doc comment states that rule. Where no rule is declared, the method returns the facts the
+decision needs and gives no verdict. Every read starts from the object's own id and uses this
+realm's own types, so a method costs one record's calls and never sweeps the book.
 
-## Why these methods
+## Design: behaviour, not getters
 
-The question a person asks about one CRM record is nearly always "what is going on with it", and
-the answer is spread across records the type only reaches through edges: invoices, deals, chatter,
-activities, meetings and the people at the company. Writing those traversals correctly needs
-detail a caller should not have to rediscover — that a lost deal is archived and only reached with
-`active` in either state, that money is per currency and never summed across, that an activity can
-hang on the company or on one of its deals, that a meeting's attendees are people as well as the
-company. A method states that once, beside the code that honours it.
+A list of related records is navigation, and a query does that already. The methods here answer
+the questions people ask about a record, and keep the rules behind those answers in one place.
 
-**OdooCustomer** — the account manager's questions about one company:
+**OdooCustomer**, for an account manager deciding how to treat a company:
 
-- `owes()` — what it still owes us: posted, unpaid invoices, totalled per currency, with how much
-  of it is past due. Collections is the first thing anyone checks before a call.
-- `deals()` — every deal with it, open, won and lost, with totals per status and currency. The
-  history of the relationship in one list; lost deals are included because they are archived and
-  a plain traversal misses them.
-- `contacts()` — the people at the company: who to talk to.
-- `notes()` — what our people wrote in its chatter, newest first: what sales believes.
-- `followUps()` — the activities still to do, on the company and on its deals. Whether anybody has
-  picked the account up.
-- `meetings()` — meetings in a window (upcoming by default) with the company or any of its people.
-- `group()` — its parent company and its subsidiaries, through the realm's own group view.
+- `standing({asOf})` says whether the partner is in good standing or in arrears, by how much in
+  each currency, and since when. The rule is OdooInvoice's: a posted invoice with something still
+  owed is unpaid, and it is overdue once its due date is before today. In arrears means at least
+  one overdue invoice. `since` is the oldest overdue due date. Owing money that is not yet due is
+  still good standing, and the amount is reported as outstanding. The answer carries its reasons.
+- `exposure()` says what the business has riding on the partner, in each currency: what it owes
+  us, plus the open pipeline at face value and weighted (expected revenue times probability).
+  These are the same figures OdooAccountSnapshot shows, kept per currency.
+- `attention({asOf})` says whether anybody has picked the account up. The vocabulary's rule for
+  FollowUp is that an account with a follow-up has been picked up and one with none has not.
+  Activities on the partner and on its deals both count. Overdue activities are those due before
+  asOf. Done activities leave Odoo, so every activity found is still to do.
+- `group()` gives the company's parent and its subsidiaries. A group is itself a concept the
+  business uses, read through the realm's own group view.
 
-**OdooLead** — the deal owner's questions:
+**OdooLead**, for a deal owner and their manager:
 
-- `notes()` — the deal's chatter thread, newest first.
-- `followUps()` — what is scheduled on the deal.
-- `customerOwes()` — what the deal's customer still owes, per currency: selling more to a customer
-  who has not paid is a decision worth making knowingly.
+- `isSlipping({asOf})` shadows the vocabulary's version with Odoo's own detail. An open deal whose
+  expected close date (date_deadline) has passed has slipped. The method adds the facts a manager
+  judges staleness by: the stage, the days since it last changed stage, and the days since the
+  last note in its chatter. No staleness threshold is declared, so none is applied.
+- `customerStanding({asOf})` gives the standing of the deal's customer, by the same rule as
+  OdooCustomer.standing. Selling more to a customer in arrears should be a decision someone makes
+  knowingly. It is the question OdooPipelineReceivables answers for a whole stage.
+- `weighted()` comes from the vocabulary.
 
-**OdooContact** — `notes()`: what was written on the person's own record.
+**OdooInvoice**, for collections:
 
-Not offered: anything that writes. Changing a deal, posting a note or booking a meeting stays with
-the realm's write operations, where each call can be approved.
+- `isOverdue({asOf})` applies the type's own rule ("overdue means due before today") and gives the
+  days overdue and the amount still owed, as money.
 
-## Units and limits
+Writes are left out. Changing a deal, posting a note or booking a meeting stays with the realm's
+write operations, where each call can be approved.
 
-Money is in the invoice's or deal's own currency, major units, never added across currencies.
-Dates are as Odoo stores them: invoice and activity dates are business days (YYYY-MM-DD); meeting
-start and chatter dates are UTC. "Today", where a method needs it, is the UTC day unless `asOf`
-says otherwise. A method whose read did not complete throws, naming what failed, rather than
-answer from a partial read.
+Value objects: `Money` is `{ amount, currency }`, and a set of them is one per currency, never
+added across currencies. A `Standing` is `{ standing, reasons, … }`. Invoice and activity dates are
+business days, and chatter dates are UTC. A method whose read did not complete throws, naming what
+failed, rather than answer from part of the data.
