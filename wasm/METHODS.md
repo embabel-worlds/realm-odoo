@@ -51,3 +51,11 @@ Value objects: `Money` is `{ amount, currency }`, and a set of them is one per c
 added across currencies. A `Standing` is `{ standing, reasons, … }`. Invoice and activity dates are
 business days, and chatter dates are UTC. A method whose read did not complete throws, naming what
 failed, rather than answer from part of the data.
+
+## Carried over unchanged
+
+The realm's compiled bundle (src/api/, dist/) already gives its types commands, and `neighbors()` on
+every type. A realm.ts realm builds its types from wasm/handlers.ts instead of that bundle, so
+`wasm/commands.ts` carries the same commands over: same names, arguments and doc comments, calling
+the same write operations. With it, these types keep every method they had and gain the ones above.
+None of these commands is called while the methods are verified.

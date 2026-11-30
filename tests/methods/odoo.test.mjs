@@ -110,3 +110,25 @@ test("an invoice is overdue once its due date is before asOf", async () => {
   const i = await instance(OdooInvoice, { name: "INV/1", amount_residual: 12.5, currency: "USD", invoice_date_due: "2026-06-20" }, stubGateway([])).isOverdue({ asOf: "2026-06-27" });
   assert.deepEqual([i.overdue, i.daysOverdue, i.owed], [true, 7, { amount: 12.5, currency: "USD" }]);
 });
+
+test("the compiled tier's commands are carried over with the same Odoo calls", async () => {
+  const g = stubGateway([], { __apis: {
+    odoo: { partnerMessagePost: [91], partnerActivitySchedule: [92], calendarEventCreate: [93], leadActivitySchedule: { held: true }, leadWrite: true },
+    kg: { neighbors: [{ id: "n", label: "OdooLead", hops: 1 }] },
+  } });
+  const c = instance(OdooCustomer, { id: "42" }, g);
+  assert.equal(await c.addNote("called them"), 91);
+  assert.equal(await c.scheduleFollowUp({ summary: "Chase", due: "2026-12-01", kind: "call" }), 92);
+  assert.equal(await c.bookCall({ title: "QBR", start: "2026-12-02T10:00:00" }), 93);
+  assert.deepEqual((await c.neighbors({ hops: 2 }))[0].label, "OdooLead");
+  const d = instance(OdooLead, { id: "7" }, g);
+  assert.deepEqual(await d.scheduleFollowUp({ summary: "x", due: "2026-12-01" }), { held: true });
+  assert.equal(await d.update({ probability: 50 }), true);
+  await assert.rejects(() => d.update({}), /at least one field/);
+  await assert.rejects(() => c.scheduleFollowUp({ summary: "x", due: "soon" }), /due must be/);
+  assert.deepEqual(g.sent.map((s) => s.api), ["odoo.partnerMessagePost", "odoo.partnerActivitySchedule", "odoo.calendarEventCreate", "kg.neighbors", "odoo.leadActivitySchedule", "odoo.leadWrite"]);
+  assert.deepEqual(g.sent[0].args, { ids: [42], body: "called them", message_type: "comment", subtype_xmlid: "mail.mt_note" });
+  assert.deepEqual(g.sent[2].args.vals_list[0], { name: "QBR", start: "2026-12-02 10:00:00", stop: "2026-12-02 10:30:00", partner_ids: [[6, 0, [42]]] });
+  assert.deepEqual(g.sent[2].args.context, { no_mail_to_attendees: true });
+  assert.deepEqual(g.sent[3].args, { id: "42", hops: 2 });
+});

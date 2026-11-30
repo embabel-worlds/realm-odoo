@@ -12,6 +12,7 @@
  *
  * Money is a value of one currency, major units, and is never added across currencies.
  */
+import { OdooCustomerCommands, OdooLeadCommands } from "./commands.ts";
 import { Entity } from "@embabel/realm-types";
 import { asOfDay, CAP, daysBetween, money, num, read, text, uncapped } from "./read.ts";
 import type { Row } from "./read.ts";
@@ -100,7 +101,7 @@ function standingOf(rows: Row[], asOf: string): Standing {
  * One Odoo partner (res.partner): a company, or a person filed under one. Find one by exact name:
  * `MATCH (b:OdooBook)-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.name = 'Acme Corp' RETURN c`.
  */
-export class OdooCustomer extends Entity {
+export class OdooCustomer extends OdooCustomerCommands {
   declare id: string;
   declare name: string;
   declare is_company: string;
@@ -216,7 +217,7 @@ export class OdooCustomer extends Entity {
  * One Odoo CRM deal (crm.lead), open, won or lost. Find one by title:
  * `MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.title = 'Acme renewal' RETURN l`.
  */
-export class OdooLead extends Entity {
+export class OdooLead extends OdooLeadCommands {
   declare id: string;
   declare title: string;
 
