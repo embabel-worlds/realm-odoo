@@ -8,7 +8,9 @@ const OWN = new Set(["OdooBook", "OdooCustomer", "OdooLead", "OdooInvoice", "Odo
 /* Every statement a method sent reads only this realm's labels and ends in LIMIT 512. */
 function assertOwnReads(gateway) {
   for (const { cypher } of gateway.sent.filter((s) => s.cypher)) {
-    const { labels, limit } = shape(cypher);
+    const { labels, limit, unlabelled, anonymous } = shape(cypher);
+    assert.deepEqual(anonymous, [], `every node is named: ${cypher}`);
+    assert.deepEqual(unlabelled, [], `every node carries a label: ${cypher}`);
     for (const l of labels) assert.ok(OWN.has(l), `${l} is not one of this realm's types: ${cypher}`);
     assert.equal(limit, "512", cypher);
   }

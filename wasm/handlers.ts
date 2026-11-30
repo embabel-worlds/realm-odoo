@@ -17,10 +17,10 @@ import { asOfDay, CAP, daysBetween, money, num, read, text, uncapped } from "./r
 import type { Row } from "./read.ts";
 
 /* A partner by id, through the door that reaches every partner, companies and people alike. */
-const PARTNER = "MATCH (:OdooBook {scope:'all'})-[:HAS_PARTNER]->(c:OdooCustomer) WHERE c.id = $id";
+const PARTNER = "MATCH (book:OdooBook {scope:'all'})-[:HAS_PARTNER]->(c:OdooCustomer) WHERE c.id = $id";
 /* A deal by id, through the door that reaches every deal, open, won and lost (archived). */
-const DEAL = "MATCH (:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id = $id";
-const ACTIVITY = "MATCH (:OdooBook {scope:'all'})-[:HAS_ACTIVITY]->(a:OdooActivity)";
+const DEAL = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id = $id";
+const ACTIVITY = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ACTIVITY]->(a:OdooActivity)";
 const ACTIVITY_COLUMNS = `a.id AS id, a.title AS title, a.kind AS kind, a.dueOn AS dueOn, a.ownerName AS owner,
   a.res_id AS recordId, a.res_name AS recordName`;
 const INVOICE_COLUMNS = `i.id AS id, i.name AS number, i.currency AS currency, i.amount_residual AS owed,
@@ -115,7 +115,7 @@ export class OdooCustomer extends Entity {
    */
   async standing(args?: { asOf?: string }): Promise<Standing> {
     const rows = await read(this.gateway, "this partner's unpaid invoices",
-      `${PARTNER} MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice) RETURN ${INVOICE_COLUMNS} LIMIT ${CAP}`, { id: ids(this.id).text });
+      `${PARTNER} MATCH (c:OdooCustomer)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice) RETURN ${INVOICE_COLUMNS} LIMIT ${CAP}`, { id: ids(this.id).text });
     return standingOf(uncapped(rows, "this partner's unpaid invoices"), asOfDay(args?.asOf));
   }
 
@@ -128,9 +128,9 @@ export class OdooCustomer extends Entity {
   async exposure() {
     const id = ids(this.id).text;
     const invoices = await read(this.gateway, "this partner's unpaid invoices",
-      `${PARTNER} MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice) RETURN i.currency AS currency, i.amount_residual AS owed LIMIT ${CAP}`, { id });
+      `${PARTNER} MATCH (c:OdooCustomer)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice) RETURN i.currency AS currency, i.amount_residual AS owed LIMIT ${CAP}`, { id });
     const deals = await read(this.gateway, "this partner's deals",
-      `${PARTNER} MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead) WHERE l.status = 'open'
+      `${PARTNER} MATCH (c:OdooCustomer)-[:HAS_OPPORTUNITY]->(l:OdooLead) WHERE l.status = 'open'
        RETURN l.currency AS currency, l.amount AS amount, l.probability AS probability LIMIT ${CAP}`, { id });
     const open = uncapped(deals, "this partner's open deals");
     return {
@@ -155,7 +155,7 @@ export class OdooCustomer extends Entity {
     const own = await read(this.gateway, "this partner's activities",
       `${ACTIVITY} WHERE a.res_model = 'res.partner' AND a.res_id = $id RETURN ${ACTIVITY_COLUMNS} LIMIT ${CAP}`, { id: id.int });
     const dealRows = await read(this.gateway, "this partner's deals",
-      `${PARTNER} MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead) RETURN l.id AS id LIMIT ${CAP}`, { id: id.text });
+      `${PARTNER} MATCH (c:OdooCustomer)-[:HAS_OPPORTUNITY]->(l:OdooLead) RETURN l.id AS id LIMIT ${CAP}`, { id: id.text });
     const dealIds = uncapped(dealRows, "this partner's deals").map((r) => Number(r.id)).filter((n) => Number.isInteger(n));
     const onDeals = dealIds.length === 0 ? [] : await read(this.gateway, "the activities on this partner's deals",
       `${ACTIVITY} WHERE a.res_model = 'crm.lead' AND a.res_id IN $ids RETURN ${ACTIVITY_COLUMNS} LIMIT ${CAP}`, { ids: dealIds });
@@ -185,14 +185,14 @@ export class OdooCustomer extends Entity {
    */
   async group() {
     const id = ids(this.id).text;
-    const COMPANY = "MATCH (:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.id = $id";
+    const COMPANY = "MATCH (book:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.id = $id";
     /* Two reads, not the group view: the view's two optional hops together report a failed probe for a company with no parent. */
     const up = await read(this.gateway, "this company's parent",
-      `${COMPANY} OPTIONAL MATCH (c)-[:SUBSIDIARY_OF]->(p:OdooCustomer)
+      `${COMPANY} OPTIONAL MATCH (c:OdooCustomer)-[:SUBSIDIARY_OF]->(p:OdooCustomer)
        RETURN c.id AS companyId, c.name AS company, c.website AS website, p.id AS parentId, p.name AS parent LIMIT ${CAP}`, { id });
     if (up.length === 0) throw new Error(`${text(this.name) ?? this.id} is not a company Odoo knows, so it has no group`);
     const down = await read(this.gateway, "this company's subsidiaries",
-      `${COMPANY} MATCH path = (c)-[:HAS_SUBSIDIARY*1..4]->(s:OdooCustomer)
+      `${COMPANY} MATCH path = (c:OdooCustomer)-[:HAS_SUBSIDIARY*1..4]->(s:OdooCustomer)
        RETURN s.id AS id, s.name AS name, s.website AS website, s.relationship AS relationship,
               length(path) AS depth, [n IN nodes(path) | n.name] AS chain
        ORDER BY depth, name LIMIT ${CAP}`, { id });
@@ -231,7 +231,7 @@ export class OdooLead extends Entity {
   async isSlipping(args?: { asOf?: string }) {
     const asOf = asOfDay(args?.asOf);
     const rows = await read(this.gateway, "this deal",
-      `${DEAL} OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(m:OdooMessage)
+      `${DEAL} OPTIONAL MATCH (l:OdooLead)-[:HAS_MESSAGE]->(m:OdooMessage)
        RETURN l.title AS title, l.status AS status, l.closeOn AS closeOn, l.stage AS stage,
               l.date_last_stage_update AS stageSince, max(m.date) AS lastNoteAt LIMIT ${CAP}`, { id: ids(this.id).text });
     if (rows.length === 0) throw new Error(`deal ${this.id} is not in Odoo`);
@@ -268,7 +268,7 @@ export class OdooLead extends Entity {
    */
   async customerStanding(args?: { asOf?: string }): Promise<Standing> {
     const rows = await read(this.gateway, "this deal's customer's unpaid invoices",
-      `${DEAL} MATCH (l)-[:CUSTOMER_OWES]->(i:OdooInvoice) RETURN ${INVOICE_COLUMNS} LIMIT ${CAP}`, { id: ids(this.id).text });
+      `${DEAL} MATCH (l:OdooLead)-[:CUSTOMER_OWES]->(i:OdooInvoice) RETURN ${INVOICE_COLUMNS} LIMIT ${CAP}`, { id: ids(this.id).text });
     return standingOf(uncapped(rows, "this deal's customer's unpaid invoices"), asOfDay(args?.asOf));
   }
 }
