@@ -10,8 +10,17 @@
 # `currency` it is in.
 #
 # NAMES MATCH EXACTLY. A view pinned by a company's name takes the name as Odoo holds it, capitals
-# and all; a part of a name is an explicit, separately named search (OdooCompanyGroupSearch), and
-# an id is the most exact of all (OdooCompanyGroupById).
+# and all; a part of a name is an explicit, separately named search (OdooFindCompany for who the
+# companies are, OdooCompanyGroupSearch for their groups), and an id is the most exact of all
+# (OdooCompanyGroupById). A name differing by a legal suffix ('Ltd', 'Inc'), a prefix or a code is
+# a different company, and its figures reported as the asked one's are a wrong answer that reads as
+# a right one.
+#
+# ONE COMPANY'S DEALS COME FROM THAT COMPANY, never from a whole-book view filtered afterwards. The
+# book views (OdooOpenPipeline, OdooWins, OdooLosses) rank the book and stop at `limit`; a script
+# that reads them and keeps the rows whose customer matches a pattern merges every near-named
+# company into the answer, and no guard sees it. OdooCompanyDeals reads the one company, by exact
+# name or id, and its deals, two calls whatever the size of the book.
 
 - name: OdooPipelineReceivables
   description: >-
@@ -79,7 +88,8 @@
     "pipeline by customer", "biggest open opportunities" — including probability-filtered forms
     ("over 60%", "likely to close") via minProbability, which Odoo applies. Open means active and
     under 100%; lost deals are archived and never here. For totals per stage or per salesperson
-    use OdooPipelineByStage / OdooPipelineBySalesperson.
+    use OdooPipelineByStage / OdooPipelineBySalesperson. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
+    this view filtered by a name afterwards.
   outputLabel: PipelineRow
   params:
     minProbability:
@@ -139,7 +149,8 @@
     value, salesperson and the day it was won; top `limit` only, lost deals never. THE answer for "our biggest win", "what did we win last quarter/month", "recent
     wins", "deals closed won". since/until window the day the deal was marked won (UTC), both
     inclusive, as 'YYYY-MM-DD'; leave them at their defaults for all time. Odoo applies the
-    window, and the read is of decided deals only.
+    window, and the read is of decided deals only. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
+    this view filtered by a name afterwards.
   outputLabel: WinRow
   params:
     since:
@@ -170,7 +181,8 @@
     value, salesperson and the day it was lost; top `limit` only. THE answer for "what did we lose", "why do we lose
     deals", "biggest lost opportunities this quarter". since/until window the day the deal was
     marked lost (UTC), both inclusive, 'YYYY-MM-DD'. Lost deals are archived in Odoo; this reads
-    them anyway.
+    them anyway. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
+    this view filtered by a name afterwards.
   outputLabel: LossRow
   params:
     since:
@@ -252,20 +264,22 @@
     from it and how many deals we lost. THE answer for "how are we doing with X", "X's account", "what does X owe and what are
     we selling them". The company is named EXACTLY as Odoo holds it. Invoices and deals are those
     filed on the company record itself — not its subsidiaries' and not the people at it; for its
-    group use OdooCompanyGroup.
+    group use OdooCompanyGroup. The deal figures (openPipeline, wonValue) are in `currency`, what
+    is owed in `owedCurrency`. Totals only: per deal, stage or window use OdooCompanyDeals.
   outputLabel: OdooAccountSnapshotRow
   params:
     company:
       type: string
       required: true
-      description: "The company's name EXACTLY as Odoo holds it — capitals, punctuation and legal suffix included. Not a fragment."
+      description: "The company's name EXACTLY as Odoo holds it — capitals, punctuation and legal suffix included. Not a fragment. A name differing by a legal suffix, prefix or code is a DIFFERENT company: never report a near-named company's figures as this one's, or add them to its own. No row for an exact name means no company has it, and that is the answer; when an exact record exists, answer for it alone. From a fragment run OdooFindCompany, which returns names and ids only, the exact match first."
   cypher: |
     MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer)
     WHERE c.name = $company
     OPTIONAL MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
-    WITH c, count(DISTINCT i) AS unpaidInvoices, coalesce(sum(i.amount_residual), 0) AS owed
+    WITH c, count(DISTINCT i) AS unpaidInvoices, coalesce(sum(i.amount_residual), 0) AS owed,
+         head(collect(DISTINCT i.currency)) AS owedCurrency
     OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead)
-    WITH c, unpaidInvoices, owed,
+    WITH c, unpaidInvoices, owed, owedCurrency, head(collect(DISTINCT l.currency)) AS currency,
          sum(CASE WHEN l.status = 'open' THEN 1 ELSE 0 END) AS openDeals,
          sum(CASE WHEN l.status = 'open' THEN l.expected_revenue ELSE 0 END) AS openPipeline,
          sum(CASE WHEN l.status = 'won' THEN 1 ELSE 0 END) AS wonDeals,
@@ -273,7 +287,89 @@
          sum(CASE WHEN l.status = 'lost' THEN 1 ELSE 0 END) AS lostDeals
     RETURN c.id AS customerId, c.name AS company, c.website AS website,
            c.relationship AS relationship, c.ownerName AS accountOwner,
-           owed, unpaidInvoices, openDeals, openPipeline, wonDeals, wonValue, lostDeals
+           owed, owedCurrency, unpaidInvoices, openDeals, openPipeline, wonDeals, wonValue, lostDeals, currency
+
+# A fragment of a name becomes candidates, never figures: who the companies are, and nothing they
+# owe or are being sold, so no single call can answer a figure for the wrong one. Odoo is asked
+# (`ilike`), so the read is the companies that match, not the book.
+# RANKED BY CLOSENESS, NEVER ALPHABETICALLY: the exact company first, then the names nearest to
+# what was asked. Every candidate contains the term, so it differs from it only by what was added
+# around it: its edit distance IS the difference in length, and that is the order. In alphabetical
+# order coded decoys ('D171 …') sorted ahead of the company itself.
+- name: OdooFindCompany
+  description: >-
+    Find CRM companies from a name or a fragment of one: candidate names and Odoo ids ONLY, no
+    amounts. THE first step when only part of a company's name is known, or when a view asked by
+    exact name returned nothing. The exact match comes FIRST, with exactName true; then the closest
+    names, nearest first (fewest characters added to what was asked), never alphabetically. When an
+    exact record exists, answer for it alone: a candidate whose name differs by a legal suffix,
+    prefix or code is a DIFFERENT company, so report it as a near match in a separate sentence,
+    never as the one asked about, and never its figures as theirs or added to theirs. One call.
+  outputLabel: OdooFoundCompanyRow
+  params:
+    name:
+      type: string
+      required: true
+      description: "A company's name or a fragment of it, any case; Odoo matches it as a substring. When a candidate is named exactly this (exactName true, the first row), answer for that company alone."
+    limit:
+      type: int
+      default: 50
+      description: "Maximum candidates, nearest first."
+  cypher: |
+    MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer)
+    WHERE toLower(c.name) CONTAINS toLower($name)
+    RETURN c.id AS customerId, c.name AS company, c.website AS website, c.city AS city,
+           c.relationship AS relationship, c.name = $name AS exactName
+    ORDER BY exactName DESC,
+             abs(size(company) - size($name)),
+             CASE WHEN toLower(company) STARTS WITH toLower($name) THEN 0 ELSE 1 END,
+             company, customerId
+    LIMIT $limit
+
+# ONE company's deals, one row each, read from the company: the company by its exact name or id
+# (Odoo filters by it), then every deal filed on it, open, won and lost (HAS_OPPORTUNITY reads the
+# archived ones too). The status and the window are kept here; a company has few deals.
+- name: OdooCompanyDeals
+  description: >-
+    One company's deals (opportunities), by exact name or Odoo id: each opportunity with its stage,
+    status (open, won, lost), salesperson, expected revenue, currency, win probability and close
+    day. THE answer for "<company>'s open opportunities by stage", "what did we win or lose with
+    <company> in 2026", "who owns the <company> deal", "<company>'s largest opportunity". Two calls
+    whatever the size of the book; never answer one company from OdooOpenPipeline, OdooWins or
+    OdooLosses filtered by a name. The company is matched EXACTLY: a near name is a different
+    company, and no rows for this name is the answer. Deals filed on the company record itself,
+    not its subsidiaries' (OdooCompanyGroup lists those).
+  outputLabel: OdooCompanyDealRow
+  params:
+    company:
+      type: string
+      required: true
+      description: "The company: its name EXACTLY as Odoo holds it (capitals, punctuation and legal suffix included), or its Odoo partner id ('42'). Required. A name differing by a legal suffix, prefix or code is a DIFFERENT company: never report a near-named company's deals as this one's, or add them to its own. No row for an exact name means this company has no deals, or no company has the name; when an exact record exists, answer for it alone. From a fragment run OdooFindCompany, which returns names and ids only, the exact match first."
+    status:
+      type: string
+      default: ""
+      description: "Only deals in this status: open, won or lost. Empty = every deal."
+    since:
+      type: string
+      default: ""
+      description: "Only deals whose closeOn is on or after this day, 'YYYY-MM-DD': the day won or lost for a decided deal, the expected closing day for an open one. Empty = no lower bound."
+    until:
+      type: string
+      default: ""
+      description: "Only deals whose closeOn is on or before this day, 'YYYY-MM-DD', inclusive. Empty = no upper bound."
+  cypher: |
+    MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer)
+    WHERE c.name = $company OR c.id = $company
+    MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead)
+    WITH c, l, l.status AS dealStatus, l.closeOn AS closeDay
+    WHERE ($status = '' OR dealStatus = $status)
+      AND ($since = '' OR closeDay >= $since)
+      AND ($until = '' OR closeDay <= $until)
+    RETURN c.id AS customerId, c.name AS customer, l.id AS leadId, l.name AS opportunity,
+           l.status AS status, l.stage AS stage, l.ownerName AS salesperson,
+           l.expected_revenue AS expectedRevenue, l.currency AS currency,
+           l.probabilityPercent AS probabilityPercent, l.closeOn AS closeOn, l.sourceUrl AS sourceUrl
+    ORDER BY CASE l.status WHEN 'open' THEN 0 WHEN 'won' THEN 1 ELSE 2 END, expectedRevenue DESC, leadId
 
 # The company hierarchy, from either end. The default is pinned by the EXACT name — the company
 # a person names, not every company whose name contains it ('Acme' must not answer 'Acme Freight'
