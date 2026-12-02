@@ -12,14 +12,20 @@ Every per-company and per-deal question is a method. Do two things, in one `code
 ```js
 const q = async (cypher, params) => (await gateway.kg.query({ cypher, params })).rows;
 const [{ c }] = await q(
-  "MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE toLower(c.name) CONTAINS toLower($n) RETURN c LIMIT 5",
-  { n: "initech" });            // an OdooCustomer: c.id, c.name, and its methods
+  "MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.name = $n RETURN c",
+  { n: "Initech" });            // an OdooCustomer, by its EXACT name: c.id, c.name, and its methods
 const [{ l }] = await q(
   "MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE toLower(l.title) CONTAINS toLower($t) RETURN l LIMIT 5",
   { t: "renewal" });            // an OdooLead (a deal): l.id, l.title, and its methods
 ```
 
-More than one row: choose the exact name or say which. No rows: say it is not in the CRM.
+The company is named **exactly** as Odoo holds it. A name that differs by a legal suffix, a prefix
+or a code is a **different company**: never call its methods, or report its figures, as the one
+asked about, or add them to its own. Only part of the name known, or no row: `view_run`
+`OdooFindCompany` with `{ name }` lists candidates (names and ids, no figures), the exact match
+first, flagged `exactName`, then the nearest names. When an exact record exists, answer for it
+alone; a near name goes in a separate sentence, never in the figure. No exact match: say it is not
+in the CRM, and name the near matches as different companies.
 
 ## 2. Call its methods
 
@@ -34,6 +40,10 @@ More than one row: choose the exact name or say which. No rows: say it is not in
 | "D's weighted value?" | `await l.weighted()` | amount × probability beside the amount |
 
 Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today.
+
+One company's deals one row each — by stage, status, salesperson, or a window of close days — are
+the `OdooCompanyDeals` view (`{ company, status, since, until }`, the exact name or id), never a
+whole-book view such as `OdooWins` or `OdooOpenPipeline` filtered by a name.
 
 ## Rules
 
