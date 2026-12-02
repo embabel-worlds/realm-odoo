@@ -288,6 +288,88 @@ import sys
 sys.exit(1 if bad else 0)
 PYEOF
 
+echo "== L2d: one company's deals, the finder, and the snapshot's currency =="
+# Truth from Odoo: a company whose name another company's contains (so a near name exists to be
+# merged), its own name unique, with the most deals among such; its deals read by partner id, open,
+# won and lost. The view must answer exactly those, by name and by id, at a cost that does not grow
+# with the book; the finder must put it first, flagged, and rank the rest by closeness.
+ODOO="$ODOO" ODOO_KEY="$ODOO_KEY" APPLIANCE="$APPLIANCE" AUTHCFG="$AUTHCFG" python3 - <<'PYEOF' || fail=1
+import collections, hashlib, json, os, subprocess, urllib.request
+odoo, key = os.environ['ODOO'], os.environ['ODOO_KEY']
+exec(os.environ["SHORT_PY"])
+base, auth = os.environ['APPLIANCE'], os.environ['AUTHCFG']
+def ask_odoo(model, method, body):
+    req = urllib.request.Request(f"{odoo}/json/2/{model}/{method}", data=json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req) as resp:
+        return json.load(resp)
+def view(name, args):
+    out = subprocess.run(["curl", "-s", "-K", auth, "-X", "POST", f"{base}/api/v1/views/{name}/invoke",
+                          "-H", "Content-Type: application/json", "-d", json.dumps({"args": args})],
+                         capture_output=True, text=True).stdout
+    d = json.loads(out, strict=False)
+    s = short(d, len(d.get("data") or []))
+    if s: check(f"view {name} {json.dumps(args)} answered whole", False, s)
+    return d.get("data") or [], (d.get("metrics") or {}).get("externalCalls")
+bad = 0
+def check(name, ok, detail=""):
+    global bad
+    print(("  ok   " if ok else "  FAIL ") + name + (f" ({detail})" if detail and not ok else ""))
+    if not ok: bad += 1
+digest = lambda xs: hashlib.sha1(",".join(sorted(xs)).encode()).hexdigest()[:12]
+companies = ask_odoo("res.partner", "search_read", {"domain": [["is_company", "=", True]], "fields": ["name"], "load": ""})
+names = collections.Counter(c["name"] for c in companies)
+EVERY = ["|", ["active", "=", True], ["active", "=", False]]
+leads = ask_odoo("crm.lead", "search_read", {"domain": [["partner_id", "!=", False]] + EVERY,
+                 "fields": ["partner_id", "won_status", "expected_revenue", "date_deadline", "date_closed", "company_currency"]})
+mine = collections.defaultdict(list)
+for l in leads: mine[l["partner_id"][0]].append(l)
+lower = [c["name"].lower() for c in companies]
+def has_near(c):
+    n = c["name"].lower()
+    return sum(n in m for m in lower) > 1
+probe = sorted((c for c in companies if names[c["name"]] == 1 and mine[c["id"]] and has_near(c)),
+               key=lambda c: (-len(mine[c["id"]]), c["id"]))
+if not probe:
+    print("  skip no company with deals has a near-named company in this book")
+else:
+    c = probe[0]; deals = mine[c["id"]]
+    status = lambda l: {"pending": "open"}.get(l["won_status"], l["won_status"])
+    close = lambda l: (l["date_deadline"] or None) if l["won_status"] == "pending" else ((l["date_closed"] or "")[:10] or None)
+    want = [f"{l['id']}:{status(l)}:{round(float(l['expected_revenue'] or 0), 2)}" for l in deals]
+    print(f"  probe company {c['id']} '{c['name']}': {len(deals)} deals; {sum(c['name'].lower() in m for m in lower) - 1} near-named companies")
+    for arg in (c["name"], str(c["id"])):
+        rows, calls = view("OdooCompanyDeals", {"company": arg})
+        got = [f"{r['leadId']}:{r['status']}:{round(float(r['expectedRevenue'] or 0), 2)}" for r in rows]
+        check(f"OdooCompanyDeals({arg!r}) is exactly that company's deals (digest {digest(want)})", digest(got) == digest(want), f"{len(got)} rows, digest {digest(got)}")
+        check(f"OdooCompanyDeals({arg!r}): {calls} source call(s), ceiling 3", calls is not None and calls <= 3, f"got {calls}")
+    for st in ("open", "won", "lost"):
+        rows, _ = view("OdooCompanyDeals", {"company": c["name"], "status": st})
+        check(f"OdooCompanyDeals status {st}", len(rows) == sum(status(l) == st for l in deals), f"{len(rows)} vs {sum(status(l) == st for l in deals)}")
+    days = sorted(d for d in (close(l) for l in deals) if d)
+    if days:
+        y = days[-1][:4]
+        rows, _ = view("OdooCompanyDeals", {"company": c["name"], "since": f"{y}-01-01", "until": f"{y}-12-31"})
+        n = sum(1 for l in deals if (close(l) or "")[:4] == y)
+        check(f"OdooCompanyDeals within {y}, by closeOn", len(rows) == n, f"{len(rows)} vs {n}")
+    # The finder: Odoo's own ilike search is the candidate set; the exact company first, flagged,
+    # then nearest first; no figure on a candidate row.
+    found = ask_odoo("res.partner", "search_count", {"domain": [["name", "ilike", c["name"]], ["is_company", "=", True]]})
+    rows, calls = view("OdooFindCompany", {"name": c["name"], "limit": 100000})
+    check(f"OdooFindCompany candidates are Odoo's search ({found})", len(rows) == found, f"{len(rows)}")
+    check("OdooFindCompany: the exact company is the FIRST candidate, flagged", bool(rows) and str(rows[0]["customerId"]) == str(c["id"]) and rows[0]["exactName"] is True, str(rows[:1]))
+    w = c["name"].lower()
+    keys = [(not r["exactName"], abs(len(r["company"]) - len(w))) for r in rows]
+    check("OdooFindCompany: the rest nearest first, never alphabetical", keys == sorted(keys), ", ".join(r["company"] for r in rows[:6]))
+    check("OdooFindCompany: a candidate row carries no figure", set().union(*[r.keys() for r in rows]) <= {"customerId", "company", "website", "city", "relationship", "exactName"}, str(rows[:1]))
+    check(f"OdooFindCompany: {calls} source call(s), ceiling 1", calls is not None and calls <= 1, f"got {calls}")
+    cur = sorted({l["company_currency"][1] for l in deals if l["company_currency"]})
+    rows, _ = view("OdooAccountSnapshot", {"company": c["name"]})
+    check(f"OdooAccountSnapshot carries the deals' currency ({','.join(cur)})", len(rows) == 1 and [rows[0].get("currency")] == cur, str(rows)[:200])
+import sys
+sys.exit(1 if bad else 0)
+PYEOF
+
 echo "== L2c: numbers Odoo answers itself — search_count and read_group =="
 # A count or total over a door that declares `aggregates:` is one source call per measure, made
 # with the aggregate's own arguments. Each figure is checked three ways: against Odoo asked
