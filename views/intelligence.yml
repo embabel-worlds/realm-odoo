@@ -17,6 +17,7 @@
     before my meetings". The customer parameter narrows to one counterparty, named exactly.
     Upcoming means starting on or after today's date on the appliance's clock; meeting times
     are UTC.
+  synonyms: [opportunity, lead, company, account, client]
   outputLabel: MeetingBriefing
   params:
     customer:
@@ -73,6 +74,7 @@
     "which deals are at risk", "how do our opportunities feel", "triage the pipeline",
     "understand our recent interactions", "which opportunities need attention". Sentiment is
     null for a deal nobody has written on: silence is not neutral, it is unknown.
+  synonyms: [opportunity, company, account, client]
   outputLabel: DealTriage
   params:
     triage:
