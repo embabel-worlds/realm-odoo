@@ -36,7 +36,10 @@ its Odoo record, and ships the tests that prove the numbers.
 - `views/` — the answer surface: receivables per customer, outstanding invoices, open
   pipeline (probability-filterable) and its totals per stage and per salesperson, wins and
   losses (date-windowable), customer count, one company's whole position
-  (`OdooAccountSnapshot`), and a company's group (`OdooCompanyGroup`: its parent and every
+  (`OdooAccountSnapshot`, its deal figures in `currency`), one company's deals one row each by
+  stage, status and window (`OdooCompanyDeals`, by exact name or id — never a book view filtered
+  by a name), the candidates for a fragment of a name (`OdooFindCompany`: names and ids only, the
+  exact match first and flagged, then the nearest names), and a company's group (`OdooCompanyGroup`: its parent and every
   subsidiary Odoo files under it, over the `SUBSIDIARY_OF` / `HAS_SUBSIDIARY` joins). A company
   is named EXACTLY as Odoo holds it; `OdooCompanyGroupById` takes its id, and
   `OdooCompanyGroupSearch` is the explicit search on part of a name. Aggregation and
