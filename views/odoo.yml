@@ -29,6 +29,7 @@
     rows. One row per (deal, invoice); a deal whose customer owes
     nothing appears once with null invoice columns. The question this answers: "who are we
     trying to sell MORE to while they still owe us money?" Money is in `currency`, major units.
+  synonyms: [company, account, client, debtor]
   outputLabel: PipelineReceivablesRow
   params:
     stage:
@@ -67,6 +68,7 @@
     (posted invoices, not fully paid) — it needs no parameter to express it. Grouping is by
     customer id, so duplicate names and duplicate invoice numbers cannot inflate or merge
     anything. For one customer's whole position use OdooAccountSnapshot.
+  synonyms: [company, client, debtor]
   outputLabel: ReceivablesRow
   params:
     limit:
@@ -90,6 +92,7 @@
     under 100%; lost deals are archived and never here. For totals per stage or per salesperson
     use OdooPipelineByStage / OdooPipelineBySalesperson. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
     this view filtered by a name afterwards.
+  synonyms: [account, client, rep]
   outputLabel: PipelineRow
   params:
     minProbability:
@@ -118,6 +121,7 @@
     revenue × win probability). Open deals only, not won or lost (OdooWins, OdooLosses).
     THE answer for "pipeline by stage", "how much is in Proposition", "weighted pipeline",
     "where are our deals stuck". Totals are per currency; open means active and under 100%.
+  synonyms: [opportunity, lead, funnel]
   outputLabel: PipelineStageRow
   cypher: |
     MATCH (b:OdooBook {scope:'all'})-[:HAS_OPEN_LEAD]->(l:OdooLead)
@@ -134,6 +138,7 @@
     or lost. THE answer for "pipeline by rep", "whose pipeline is
     biggest", "how much is each salesperson carrying". Unassigned deals group under a null
     salesperson. Totals are per currency.
+  synonyms: [opportunity, lead]
   outputLabel: PipelineOwnerRow
   cypher: |
     MATCH (b:OdooBook {scope:'all'})-[:HAS_OPEN_LEAD]->(l:OdooLead)
@@ -151,6 +156,7 @@
     inclusive, as 'YYYY-MM-DD'; leave them at their defaults for all time. Odoo applies the
     window, and the read is of decided deals only. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
     this view filtered by a name afterwards.
+  synonyms: [opportunity, rep]
   outputLabel: WinRow
   params:
     since:
@@ -183,6 +189,7 @@
     marked lost (UTC), both inclusive, 'YYYY-MM-DD'. Lost deals are archived in Odoo; this reads
     them anyway. The whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never
     this view filtered by a name afterwards.
+  synonyms: [opportunity, rep, churn]
   outputLabel: LossRow
   params:
     since:
@@ -225,6 +232,7 @@
     due date; top `limit` only. THE answer for
     "biggest outstanding invoices", "largest unpaid invoices", "top overdue invoices", "which
     invoices are open". Reads one page of the largest debts and only the partners they name.
+  synonyms: [company, account, client, receivable, debtor, bill]
   outputLabel: OutstandingInvoiceRow
   params:
     limit:
@@ -247,6 +255,7 @@
     archived companies excluded. THE answer for "which companies are in the CRM".
     Reading it also keys each of them to the business vocabulary's CustomerAccount, which is how
     an account-level surface comes to know about a company sales is courting and nobody bills yet.
+  synonyms: [client, organization]
   outputLabel: OdooCompanyRow
   cypher: |
     MATCH (b:OdooBook)-[:HAS_COMPANY]->(c:OdooCustomer)
@@ -266,6 +275,7 @@
     filed on the company record itself — not its subsidiaries' and not the people at it; for its
     group use OdooCompanyGroup. The deal figures (openPipeline, wonValue) are in `currency`, what
     is owed in `owedCurrency`. Totals only: per deal, stage or window use OdooCompanyDeals.
+  synonyms: [opportunity, lead, client, receivable]
   outputLabel: OdooAccountSnapshotRow
   params:
     company:
@@ -305,6 +315,8 @@
     exact record exists, answer for it alone: a candidate whose name differs by a legal suffix,
     prefix or code is a DIFFERENT company, so report it as a near match in a separate sentence,
     never as the one asked about, and never its figures as theirs or added to theirs. One call.
+  finder: true
+  synonyms: [account, client]
   outputLabel: OdooFoundCompanyRow
   params:
     name:
@@ -339,6 +351,7 @@
     OdooLosses filtered by a name. The company is matched EXACTLY: a near name is a different
     company, and no rows for this name is the answer. Deals filed on the company record itself,
     not its subsidiaries' (OdooCompanyGroup lists those).
+  synonyms: [account, client, rep]
   outputLabel: OdooCompanyDealRow
   params:
     company:
@@ -385,6 +398,7 @@
     company is named EXACTLY as Odoo holds it; for part of a name use OdooCompanyGroupSearch,
     for an id OdooCompanyGroupById. One row per subsidiary; a company with none answers one row
     with the subsidiary columns empty.
+  synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:
     company:
@@ -414,6 +428,7 @@
     A company with its parent and every subsidiary, by Odoo partner id. The same answer as
     OdooCompanyGroup — its subsidiaries up to four levels down, not deeper — for one id. Use it when the id is known (from
     another row's companyId or customerId): an id names exactly one company.
+  synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:
     companyId:
@@ -445,6 +460,7 @@
     'acme'"); four levels down at most. Each matching company answers with its own group, so 'Acme' answers
     'Acme Corp' and 'Acme Freight' alike; check the company column before reading a group as the
     one meant. When the exact name is known, OdooCompanyGroup answers that company alone.
+  synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:
     nameContains:
