@@ -671,10 +671,10 @@
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
-    - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
+    - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
     - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
     - { property: title, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
-    - { property: title, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
+    - { property: title, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
     - { property: partner_id, op: EQUALS, argPath: "domain.-", clause: ["partner_id", "=", "{value}"] }
     - { property: partner_id, op: IN, argPath: "domain.-", clause: ["partner_id", "in", "{values}"] }
     - { property: stage, op: EQUALS, argPath: "domain.-", clause: ["stage_id.name", "=", "{value}"] }
@@ -690,7 +690,7 @@
     - { property: user_id, op: IN, argPath: "domain.-", clause: ["user_id", "in", "{values}"] }
     - { property: ownerName, op: EQUALS, argPath: "domain.-", clause: ["user_id.name", "=", "{value}"] }
     - { property: email_from, op: EQUALS, argPath: "domain.-", clause: ["email_from", "=", "{value}"] }
-    - { property: email_from, op: CONTAINS, argPath: "domain.-", clause: ["email_from", "ilike", "{value}"], match: ci }
+    - { property: email_from, op: CONTAINS, argPath: "domain.-", clause: ["email_from", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
     - { property: probabilityPercent, op: GREATER_THAN, argPath: "domain.-", clause: ["probability", ">", "{value}"] }
     - { property: probabilityPercent, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["probability", ">=", "{value}"] }
     - { property: probabilityPercent, op: LESS_THAN, argPath: "domain.-", clause: ["probability", "<", "{value}"] }
@@ -720,6 +720,48 @@
     - { property: date_deadline, op: LESS_THAN, argPath: "domain.-", clause: ["date_deadline", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: date_deadline, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_deadline", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
   paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  # The pipeline as numbers: how many open deals and how much they are worth is ONE ungrouped
+  # read_group, whose one row carries `__count` beside the `expected_revenue` total. The three
+  # measures declare the same call, so they are asked it once.
+  aggregates:
+    - measure: count
+      operation: leadsReadGroup
+      args:
+        domain:
+          - ["active", "=", true]
+          - ["probability", "<", 100]
+          - ["partner_id", "!=", false]
+        fields: ["expected_revenue:sum"]
+        groupby: []
+      records: "$[*]"
+      valueField: __count
+      keyField: scopeKey
+    - measure: sum
+      of: expected_revenue
+      operation: leadsReadGroup
+      args:
+        domain:
+          - ["active", "=", true]
+          - ["probability", "<", 100]
+          - ["partner_id", "!=", false]
+        fields: ["expected_revenue:sum"]
+        groupby: []
+      records: "$[*]"
+      valueField: expected_revenue
+      keyField: scopeKey
+    - measure: sum
+      of: amount
+      operation: leadsReadGroup
+      args:
+        domain:
+          - ["active", "=", true]
+          - ["probability", "<", 100]
+          - ["partner_id", "!=", false]
+        fields: ["expected_revenue:sum"]
+        groupby: []
+      records: "$[*]"
+      valueField: amount
+      keyField: scopeKey
   cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
 
 # EVERY opportunity on the book — open, won and lost. The sibling `leadsOpenAll` is the
