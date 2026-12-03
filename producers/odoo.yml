@@ -138,8 +138,12 @@
     closeOn: "CASE r.won_status WHEN 'pending' THEN (CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END) ELSE (CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END) END"
   # Biggest first, and said so: a top-N by expected_revenue over this door is the first page.
   orderedBy: [{ property: expected_revenue, descending: true }]
+  # An Odoo record id is digits on every model, so an id rule declares its pattern as the property's whole
+  # domain (`valueDomain`): `c.id = 'Kelvin Group Holdings'` is then known to match nothing instead of being
+  # sent, where Odoo answered it with an HTTP 500 (invalid input syntax for type integer) and the fetch fell
+  # back to reading every record. A view's `c.name = $x OR c.id = $x` is then the name arm alone, one call.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -234,7 +238,7 @@
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -294,7 +298,7 @@
     currency: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[1] END"
     sourceUrl: "'http://localhost:8069/odoo/account.move/' + toString(r.id)"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
@@ -393,7 +397,7 @@
     currency: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[1] END"
     sourceUrl: "'http://localhost:8069/odoo/sale.order/' + toString(r.id)"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: state, op: EQUALS, argPath: "domain.-", clause: ["state", "=", "{value}"] }
@@ -480,7 +484,7 @@
   #
   # A single company by name or id is therefore ONE call, whatever the size of the book.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
@@ -556,7 +560,7 @@
   # were the most expensive to leave graph-side: "everything owing over X" read every unpaid
   # invoice in the book to drop most of them afterwards.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
@@ -664,7 +668,7 @@
   # Biggest first: the triage view's top 50 and the pipeline view's top 100 are the first page.
   orderedBy: [{ property: expected_revenue, descending: true }]
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -774,7 +778,7 @@
   paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
   # Every filter a deal question writes — status, stage, owner, window — narrows the read here.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
@@ -918,7 +922,7 @@
     closeOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
   orderedBy: [{ property: date_closed, descending: true }]
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -1057,7 +1061,7 @@
     startsOn: "CASE r.start WHEN false THEN null ELSE substring(r.start, 0, 10) END"
     sourceUrl: "'http://localhost:8069/odoo/calendar.event/' + toString(r.id)"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -1103,7 +1107,7 @@
     partnerId: "CASE r.res_model WHEN 'res.partner' THEN r.res_id ELSE null END"
     sourceUrl: "CASE r.res_model WHEN false THEN null ELSE 'http://localhost:8069/odoo/' + r.res_model + '/' + toString(r.res_id) END"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: res_model, op: EQUALS, argPath: "domain.-", clause: ["res_model", "=", "{value}"] }
     - { property: res_model, op: IN, argPath: "domain.-", clause: ["res_model", "in", "{values}"] }
@@ -1156,7 +1160,7 @@
   # Same door, same fields as customersAll — so the same rules, for the same reasons. This is
   # the door a single company is read through: `c.name = 'Qantas'` is one call.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
@@ -1235,7 +1239,7 @@
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -1307,7 +1311,7 @@
     closeOn: "CASE r.won_status WHEN 'pending' THEN (CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END) ELSE (CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END) END"
   # "Acme's open deals" asks Odoo for Acme's open deals, not for all of Acme's history.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
@@ -1438,7 +1442,7 @@
   # email is lower-cased above, so equality is asked of Odoo without case (`=ilike`), which reads
   # `%` and `_` as wildcards — an address holding either stays a graph-side filter.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -1479,7 +1483,7 @@
   # contactsByCompany's rules, and parent_id beside them, so a question about some companies' people
   # asked through the book still asks Odoo for those companies alone.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: parent_id, op: EQUALS, argPath: "domain.-", clause: ["parent_id", "=", "{value}"] }
     - { property: parent_id, op: IN, argPath: "domain.-", clause: ["parent_id", "in", "{values}"] }
@@ -1539,7 +1543,7 @@
   # The filters a question about a group writes — which subsidiary, by name, domain, country or
   # owner — so Odoo narrows the family instead of the graph reading all of it.
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
@@ -1654,7 +1658,7 @@
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
-    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
     - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
