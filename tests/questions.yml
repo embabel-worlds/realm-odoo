@@ -77,6 +77,8 @@
   expect: { matchesView: { name: OdooOpenPipelineTotal, column: expectedRevenue } }
 - question: "how many open deals do we have"
   expect: { matchesView: { name: OdooOpenPipelineTotal, column: openDeals } }
+- question: "how much pipeline is over 60% likely to close"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: expectedRevenue, args: { minProbability: 60 } } }
 - question: "what is our pipeline by stage"
   expect: { matchesView: { name: OdooPipelineByStage, column: expectedRevenue } }
 - question: "how much pipeline is each salesperson carrying"
