@@ -376,7 +376,7 @@ echo "== L2c: numbers Odoo answers itself — search_count and read_group =="
 # directly, against the same figure folded from the records (a measure no door declares, `min` of
 # the name, makes the engine read them), and by the calls it cost — which are printed, so the
 # difference between the two reads is on the record.
-ODOO="$ODOO" ODOO_KEY="$ODOO_KEY" APPLIANCE="$APPLIANCE" AUTHCFG="$AUTHCFG" python3 - <<'PYEOF' || fail=1
+ODOO="$ODOO" ODOO_KEY="$ODOO_KEY" APPLIANCE="$APPLIANCE" AUTHCFG="$AUTHCFG" REALM_DIR="$(dirname "$0")/.." python3 - <<'PYEOF' || fail=1
 import json, os, subprocess, urllib.request
 odoo, key = os.environ['ODOO'], os.environ['ODOO_KEY']
 exec(os.environ["SHORT_PY"])
@@ -474,6 +474,36 @@ check("open count and pipeline = the same folded from the records",
       (p.get("n"), money(p.get("revenue"))) == (f.get("n"), money(f.get("revenue"))), f"{p} vs {f}")
 check("open count and pipeline are one read_group", pushed.get("apiCalls") == 1, str(pushed.get("apiCallLog")))
 calls("pushed", pushed); calls("from records", folded)
+
+# THE SAME AS A VIEW: OdooOpenPipelineTotal is the pipeline's two numbers, where "how big is our
+# pipeline" is routed. It must reconcile with Odoo, and its statement, asked fresh, must be the one
+# read_group: a view's own call count can read 0 while an earlier read's numbers are held, so the
+# cost is measured on the statement itself, which the view file is checked to still hold.
+def view(name, args):
+    out = subprocess.run(["curl", "-s", "-K", auth, "-X", "POST", f"{base}/api/v1/views/{name}/invoke",
+                          "-H", "Content-Type: application/json", "-d", json.dumps({"args": args})],
+                         capture_output=True, text=True).stdout
+    d = json.loads(out, strict=False)
+    s = short(d, len(d.get("data") or []))
+    if s: check(f"view {name} {json.dumps(args)} answered whole", False, s)
+    return d, d.get("data") or []
+d, rows = view("OdooOpenPipelineTotal", {})
+row = rows[0] if len(rows) == 1 else {}
+want = (len(open_leads), money(sum(r["expected_revenue"] for r in open_leads)))
+check(f"view OdooOpenPipelineTotal = Odoo's {want}",
+      (int(row.get("openDeals") or -1), money(row.get("expectedRevenue"))) == want, f"{rows}")
+MATCH_LINE = "MATCH (b:OdooBook {scope:'all'})-[:HAS_OPEN_LEAD]->(l:OdooLead)"
+RETURN_LINE = "RETURN count(l) AS openDeals, sum(l.expected_revenue) AS expectedRevenue"
+views_file = open(os.path.join(os.environ["REALM_DIR"], "views", "odoo.yml")).read()
+check("the view's statement is the one measured here",
+      f"{MATCH_LINE}\n    {RETURN_LINE}" in views_file, "views/odoo.yml changed: update this check with it")
+fresh = kg(f"{MATCH_LINE.replace('[:HAS_OPEN_LEAD]', '[:HAS_OPEN_LEAD {ai: {fresh: true}}]')} {RETURN_LINE}")
+check("the view's statement, asked fresh, is one read_group", fresh.get("apiCalls") == 1, str(fresh.get("apiCallLog")))
+# One total is one currency only while every open deal is held in the same company currency; a
+# book whose companies keep different currencies wants OdooPipelineByStage, split per currency.
+cur = {tuple(r["company_currency"]) if r.get("company_currency") else None
+       for r in ask_odoo("crm.lead", "search_read", {"domain": OPEN, "fields": ["company_currency"]})}
+check(f"every open deal is in one company currency ({sorted(c[1] for c in cur if c)})", len(cur) == 1, str(cur))
 
 # A CASE-SENSITIVE CONTAINS is widened by ilike, so its count must come from the records.
 word = next((w for r in ask_odoo("crm.lead", "search_read", {"domain": LEADS, "fields": ["name"], "limit": 1})

@@ -73,6 +73,10 @@
   expect: { matchesView: { name: OdooMeetingBriefing, column: owed, args: { customer: "Qantas" } } }
 # Totals per stage and per salesperson are their own views: the pipeline view lists deals, and a
 # total over a listing capped at 100 would be a total of the top 100.
+- question: "how big is our open pipeline in total"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: expectedRevenue } }
+- question: "how many open deals do we have"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: openDeals } }
 - question: "what is our pipeline by stage"
   expect: { matchesView: { name: OdooPipelineByStage, column: expectedRevenue } }
 - question: "how much pipeline is each salesperson carrying"

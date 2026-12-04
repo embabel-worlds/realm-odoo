@@ -51,6 +51,10 @@ here is reconciled against Odoo directly by `tests/verify.sh`; every question li
 
 ## The pipeline in totals
 
+> **How big is our open pipeline?**
+> → view `OdooOpenPipelineTotal` — how many open deals and their total expected revenue, one row.
+> Odoo totals it in one call.
+
 > **What is our pipeline by stage?**
 > → view `OdooPipelineByStage` — open deals, expected revenue and the probability-weighted total
 > per stage. `OdooPipelineBySalesperson` is the same per owner.
