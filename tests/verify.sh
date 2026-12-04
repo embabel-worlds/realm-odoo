@@ -459,6 +459,22 @@ check("deal count and revenue = the same folded from the records",
 check("deal count is one call per measure", pushed.get("apiCalls") == 2, str(pushed.get("apiCallLog")))
 calls("pushed", pushed); calls("from records", folded)
 
+# THE PIPELINE. Open deals (active, under 100%) as numbers: how many and how much is ONE read_group.
+OPEN = [["active", "=", True], ["probability", "<", 100], ["partner_id", "!=", False]]
+open_leads = ask_odoo("crm.lead", "search_read", {"domain": OPEN, "fields": ["expected_revenue"], "load": ""})
+# Asked fresh, so the call is measured even while an earlier read's numbers are still held.
+pipeline = "MATCH (b:OdooBook {scope: 'all'})-[:HAS_OPEN_LEAD {ai: {fresh: true}}]->(l:OdooLead)"
+pushed = kg(f"{pipeline} RETURN count(l) AS n, sum(l.expected_revenue) AS revenue")
+folded = kg(f"{pipeline} RETURN count(l) AS n, sum(l.expected_revenue) AS revenue, min(l.name) AS first")
+p, f = (pushed.get("rows") or [{}])[0], (folded.get("rows") or [{}])[0]
+check(f"open deal count = Odoo's {len(open_leads)}", p.get("n") == len(open_leads), str(p))
+check(f"open pipeline = Odoo's {money(sum(r['expected_revenue'] for r in open_leads))}",
+      money(p.get("revenue")) == money(sum(r["expected_revenue"] for r in open_leads)), str(p))
+check("open count and pipeline = the same folded from the records",
+      (p.get("n"), money(p.get("revenue"))) == (f.get("n"), money(f.get("revenue"))), f"{p} vs {f}")
+check("open count and pipeline are one read_group", pushed.get("apiCalls") == 1, str(pushed.get("apiCallLog")))
+calls("pushed", pushed); calls("from records", folded)
+
 # A CASE-SENSITIVE CONTAINS is widened by ilike, so its count must come from the records.
 word = next((w for r in ask_odoo("crm.lead", "search_read", {"domain": LEADS, "fields": ["name"], "limit": 1})
              for w in r["name"].split() if len(w) > 3 and w.isalpha()), None)
