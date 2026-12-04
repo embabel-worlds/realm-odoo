@@ -376,7 +376,7 @@ echo "== L2c: numbers Odoo answers itself — search_count and read_group =="
 # directly, against the same figure folded from the records (a measure no door declares, `min` of
 # the name, makes the engine read them), and by the calls it cost — which are printed, so the
 # difference between the two reads is on the record.
-ODOO="$ODOO" ODOO_KEY="$ODOO_KEY" APPLIANCE="$APPLIANCE" AUTHCFG="$AUTHCFG" python3 - <<'PYEOF' || fail=1
+ODOO="$ODOO" ODOO_KEY="$ODOO_KEY" APPLIANCE="$APPLIANCE" AUTHCFG="$AUTHCFG" REALM_DIR="$(dirname "$0")/.." python3 - <<'PYEOF' || fail=1
 import json, os, subprocess, urllib.request
 odoo, key = os.environ['ODOO'], os.environ['ODOO_KEY']
 exec(os.environ["SHORT_PY"])
@@ -476,8 +476,9 @@ check("open count and pipeline are one read_group", pushed.get("apiCalls") == 1,
 calls("pushed", pushed); calls("from records", folded)
 
 # THE SAME AS A VIEW: OdooOpenPipelineTotal is the pipeline's two numbers, where "how big is our
-# pipeline" is routed. It must reconcile with Odoo, over a probability too, and cost at most the
-# one read_group (none while an earlier read's numbers are still held).
+# pipeline" is routed. It must reconcile with Odoo, and its statement, asked fresh, must be the one
+# read_group: a view's own call count can read 0 while an earlier read's numbers are held, so the
+# cost is measured on the statement itself, which the view file is checked to still hold.
 def view(name, args):
     out = subprocess.run(["curl", "-s", "-K", auth, "-X", "POST", f"{base}/api/v1/views/{name}/invoke",
                           "-H", "Content-Type: application/json", "-d", json.dumps({"args": args})],
@@ -485,16 +486,19 @@ def view(name, args):
     d = json.loads(out, strict=False)
     s = short(d, len(d.get("data") or []))
     if s: check(f"view {name} {json.dumps(args)} answered whole", False, s)
-    return d, d.get("data") or [], (d.get("metrics") or {}).get("externalCalls")
-for pct in (0, 60):
-    truth = open_leads if pct == 0 else ask_odoo("crm.lead", "search_read", {
-        "domain": OPEN + [["probability", ">=", pct]], "fields": ["expected_revenue"], "load": ""})
-    d, rows, vcalls = view("OdooOpenPipelineTotal", {"minProbability": pct})
-    row = rows[0] if len(rows) == 1 else {}
-    want = (len(truth), money(sum(r["expected_revenue"] for r in truth)))
-    check(f"view OdooOpenPipelineTotal at {pct}% = Odoo's {want}",
-          (int(row.get("openDeals") or -1), money(row.get("expectedRevenue"))) == want, f"{rows}")
-    check(f"view OdooOpenPipelineTotal at {pct}%: at most one call", vcalls is not None and vcalls <= 1, f"got {vcalls}")
+    return d, d.get("data") or []
+d, rows = view("OdooOpenPipelineTotal", {})
+row = rows[0] if len(rows) == 1 else {}
+want = (len(open_leads), money(sum(r["expected_revenue"] for r in open_leads)))
+check(f"view OdooOpenPipelineTotal = Odoo's {want}",
+      (int(row.get("openDeals") or -1), money(row.get("expectedRevenue"))) == want, f"{rows}")
+MATCH_LINE = "MATCH (b:OdooBook {scope:'all'})-[:HAS_OPEN_LEAD]->(l:OdooLead)"
+RETURN_LINE = "RETURN count(l) AS openDeals, sum(l.expected_revenue) AS expectedRevenue"
+views_file = open(os.path.join(os.environ["REALM_DIR"], "views", "odoo.yml")).read()
+check("the view's statement is the one measured here",
+      f"{MATCH_LINE}\n    {RETURN_LINE}" in views_file, "views/odoo.yml changed: update this check with it")
+fresh = kg(f"{MATCH_LINE.replace('[:HAS_OPEN_LEAD]', '[:HAS_OPEN_LEAD {ai: {fresh: true}}]')} {RETURN_LINE}")
+check("the view's statement, asked fresh, is one read_group", fresh.get("apiCalls") == 1, str(fresh.get("apiCallLog")))
 # One total is one currency only while every open deal is held in the same company currency; a
 # book whose companies keep different currencies wants OdooPipelineByStage, split per currency.
 cur = {tuple(r["company_currency"]) if r.get("company_currency") else None

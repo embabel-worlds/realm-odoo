@@ -119,25 +119,19 @@
   description: >-
     The open pipeline as two numbers: how many open deals there are and their total expected
     revenue. One row. THE answer for "how big is our pipeline", "open pipeline total", "how many
-    open deals/opportunities do we have", "total expected revenue", and with minProbability the
-    same over a win probability ("pipeline over 60%"). Open means active, under 100% and with a
-    customer, as in every pipeline view. Odoo totals it itself in one grouped read, so the answer
-    costs one call however large the book. The figure is in the company currency, which a deal's
-    expected revenue is always held in. For the split by stage use OdooPipelineByStage, by
-    salesperson OdooPipelineBySalesperson, and for the deals themselves OdooOpenPipeline.
+    open deals/opportunities do we have", "total expected revenue in the pipeline". Open means
+    active, under 100% and with a customer, as in every pipeline view. Odoo totals it itself in one
+    grouped read, so the answer costs one call however large the book. The figure is in the company
+    currency, which a deal's expected revenue is always held in. For the split by stage use
+    OdooPipelineByStage, by salesperson OdooPipelineBySalesperson, and for the deals themselves
+    (including those over a win probability) OdooOpenPipeline.
   synonyms: [opportunity, lead, funnel, deals]
   outputLabel: PipelineTotalRow
-  params:
-    minProbability:
-      type: int
-      default: 0
-      description: "Only deals at or above this win probability, in PERCENT 0–100 (e.g. 60 for 'over 60%')."
-  # Count and sum only, and no other column: anything read from the records themselves (a name, a
-  # currency, a minimum) makes the engine fetch every deal to fold it, where count and sum alone
-  # are Odoo's own read_group. The probability filter is applied by Odoo, in the same call.
+  # Count and sum only, with no other column and no filter: anything read from the records (a name,
+  # a currency, a minimum) or a range on them (a probability threshold) makes the engine fetch every
+  # deal and fold it, where the bare count and sum are Odoo's own read_group, one call.
   cypher: |
     MATCH (b:OdooBook {scope:'all'})-[:HAS_OPEN_LEAD]->(l:OdooLead)
-    WHERE l.probabilityPercent >= $minProbability
     RETURN count(l) AS openDeals, sum(l.expected_revenue) AS expectedRevenue
 
 - name: OdooPipelineByStage
