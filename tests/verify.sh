@@ -475,6 +475,32 @@ check("open count and pipeline = the same folded from the records",
 check("open count and pipeline are one read_group", pushed.get("apiCalls") == 1, str(pushed.get("apiCallLog")))
 calls("pushed", pushed); calls("from records", folded)
 
+# THE SAME AS A VIEW: OdooOpenPipelineTotal is the pipeline's two numbers, where "how big is our
+# pipeline" is routed. It must reconcile with Odoo, over a probability too, and cost at most the
+# one read_group (none while an earlier read's numbers are still held).
+def view(name, args):
+    out = subprocess.run(["curl", "-s", "-K", auth, "-X", "POST", f"{base}/api/v1/views/{name}/invoke",
+                          "-H", "Content-Type: application/json", "-d", json.dumps({"args": args})],
+                         capture_output=True, text=True).stdout
+    d = json.loads(out, strict=False)
+    s = short(d, len(d.get("data") or []))
+    if s: check(f"view {name} {json.dumps(args)} answered whole", False, s)
+    return d, d.get("data") or [], (d.get("metrics") or {}).get("externalCalls")
+for pct in (0, 60):
+    truth = open_leads if pct == 0 else ask_odoo("crm.lead", "search_read", {
+        "domain": OPEN + [["probability", ">=", pct]], "fields": ["expected_revenue"], "load": ""})
+    d, rows, vcalls = view("OdooOpenPipelineTotal", {"minProbability": pct})
+    row = rows[0] if len(rows) == 1 else {}
+    want = (len(truth), money(sum(r["expected_revenue"] for r in truth)))
+    check(f"view OdooOpenPipelineTotal at {pct}% = Odoo's {want}",
+          (int(row.get("openDeals") or -1), money(row.get("expectedRevenue"))) == want, f"{rows}")
+    check(f"view OdooOpenPipelineTotal at {pct}%: at most one call", vcalls is not None and vcalls <= 1, f"got {vcalls}")
+# One total is one currency only while every open deal is held in the same company currency; a
+# book whose companies keep different currencies wants OdooPipelineByStage, split per currency.
+cur = {tuple(r["company_currency"]) if r.get("company_currency") else None
+       for r in ask_odoo("crm.lead", "search_read", {"domain": OPEN, "fields": ["company_currency"]})}
+check(f"every open deal is in one company currency ({sorted(c[1] for c in cur if c)})", len(cur) == 1, str(cur))
+
 # A CASE-SENSITIVE CONTAINS is widened by ilike, so its count must come from the records.
 word = next((w for r in ask_odoo("crm.lead", "search_read", {"domain": LEADS, "fields": ["name"], "limit": 1})
              for w in r["name"].split() if len(w) > 3 and w.isalpha()), None)
