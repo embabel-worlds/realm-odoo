@@ -9,18 +9,14 @@
 # goes through toInteger() — sorting the raw property would be lexical and wrong.
 
 - name: OdooMeetingBriefing
-  description: |
-    A briefing for each upcoming meeting: debt, deals, chatter and news. One row per (meeting,
-    attendee), our own people among them, for each calendar meeting still to come: who you are
-    meeting, what they owe (exact), the open deals with win odds and how the newest notes on them read,
-    who ultimately owns them, recent news — and a composed 4-6 sentence briefing. A meeting nobody
-    is invited to is one row with no customer. Left out: past and archived meetings. Debt and deals are
-    those on the attendee's own record, not their employer's; credit notes are not deducted. Where
-    they owe in more than one currency, owed is empty and owedByCurrency has each. Answers "prep
-    me for my meeting with X", "brief me on my upcoming meetings", "what do I need to know
-    before my meetings". The customer parameter narrows to one counterparty, named exactly.
-    Upcoming means starting on or after today's date on the appliance's clock; meeting times
-    are UTC.
+  description: >-
+    A briefing for each upcoming meeting: debt, deals, chatter and news. Leaves out past and
+    archived meetings; upcoming is from today, by the appliance's clock (times are UTC). One row per
+    meeting and attendee, our own people among them; a meeting with no guests has the customer
+    empty. Debt and open deals are those on the attendee's own record, not their employer's; credit
+    notes are not deducted. Owed in several currencies: owed is empty and owedByCurrency has each.
+    E.g. "brief me on my upcoming meetings", "what do I need to know before my meetings?", "prep me
+    for my meeting with X" (customer X, exact name).
   synonyms: [opportunity, lead, company, account, client]
   outputLabel: MeetingBriefing
   params:
@@ -82,16 +78,14 @@
     ORDER BY starts, toInteger(meetingId), toInteger(customerId)
 
 - name: OdooDealTriage
-  description: |
-    How our open deals feel: each one triaged and its chatter read for sentiment. Classifies the top `limit`
-    open opportunities by expected revenue (compared as a number, whatever the currency) — strategic /
-    standard / at_risk — and reads the sentiment of their newest six notes and emails. Each deal is a
-    model call, so the view triages the top of the pipeline, not all of it: a deal below the limit is NOT
-    here, and a triage filter chooses among the top `limit` only. Left out: won, lost and archived deals,
-    and unqualified leads; a deal with no customer is here with the customer empty. Answers "which deals are in trouble",
-    "which deals are at risk", "how do our opportunities feel", "triage the pipeline",
-    "understand our recent interactions", "which opportunities need attention". Sentiment is
-    null for a deal nobody has written on: silence is not neutral, it is unknown.
+  description: >-
+    How our open deals feel: each one triaged and its chatter read for sentiment. Leaves out won,
+    lost and archived deals, unqualified leads, and every deal below the top `limit` by expected
+    revenue, since each is a model call: triage picks among those only. Labels are strategic,
+    standard or at_risk; sentiment is from the newest six notes and emails, and empty when nobody
+    has written. A deal with no customer has the customer empty. E.g. "how do our biggest
+    opportunities feel?", "triage the pipeline", "which big deals are at risk or in trouble?"
+    (triage at_risk).
   synonyms: [opportunity, company, account, client]
   outputLabel: DealTriage
   params:

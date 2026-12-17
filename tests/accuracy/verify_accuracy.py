@@ -4,7 +4,8 @@
   ROWS    Are its rows exactly Odoo's? Odoo's records are read directly, once, and the rows each view's
           DESCRIPTION promises are worked out here, in Python, from those records: never from the view's
           Cypher or the producers' domains. Every column, the order, and where a limit cuts are compared.
-  SAID    What does it leave out, how many records is that in this book, and is the caller told?
+  SAID    What does it leave out, how many records is that in this book, and does its description say so, early
+          and without claiming to be the answer?
   HIDDEN  Does it read through a filter written outside its Cypher (a producer's fixed arguments, Odoo's own
           habit of leaving archived records out, a cap with no paging)? Such a filter reaches no caller.
 
@@ -354,14 +355,14 @@ VIEWS = {
                                 "accountOwner": name(p["user_id"])} for p in sorted(COMPANIES, key=lambda p: (p["name"], p["id"])) if p["active"]], [{}], [GONE, PEOPLE]),
     "OdooAccountSnapshot": (snapshot, [{"company": n} for n in NAMES], [CREDIT, DRAFT, UNQUALIFIED, ARCHIVED, GONE, PEOPLE,
                             ("names more than one company has", lambda kw: sum(c > 1 for c in collections.Counter(p["name"] for p in COMPANIES).values()), r"share"),
-                            ("no exact match", lambda kw: 1, r"no company has that exact name")]),
+                            ("no exact match", lambda kw: 1, r"no company of that exact name")]),
     "OdooFindCompany": (find, [{"name": n} for n in NAMES] + [{"name": NAMES[0][:3], "limit": 4}], [PEOPLE, GONE, ("candidates beyond the limit", lambda kw: 0, r"at most `limit`")]),
     "OdooCompanyDeals": (company_deals, [{"company": n} for n in NAMES + IDS] + [{"company": NAMES[0], **s} for s in STATUSES]
                          + [{"company": NAMES[0], **w} for w in WINDOWS],
-                         [UNQUALIFIED, ARCHIVED, PEOPLE, GONE, ("no exact match", lambda kw: 1, r"no company has that exact name"),
+                         [UNQUALIFIED, ARCHIVED, PEOPLE, GONE, ("no exact match", lambda kw: 1, r"no company of that exact name"),
                           ("names more than one company has", lambda kw: sum(c > 1 for c in collections.Counter(p["name"] for p in COMPANIES).values()), r"share")]),
     "OdooCompanyGroup": (group, [{"company": n} for n in NAMES + [PARTNERS[k]["name"] for k in PARENTS + TOPS]],
-                         [DEEPER, GONE, PEOPLE, ("no exact match", lambda kw: 1, r"no company has that exact name")]),
+                         [DEEPER, GONE, PEOPLE, ("no exact match", lambda kw: 1, r"no company of that exact name")]),
     "OdooCompanyGroupById": (group_by_id, [{"companyId": i} for i in dict.fromkeys(IDS + [str(k) for k in PARENTS + TOPS] + ["99999999"])], [DEEPER, GONE]),
     "OdooCompanyGroupSearch": (group_search, [{"nameContains": n} for n in NAMES[-5:]] + [{"nameContains": PARTNERS[k]["name"][:-1].lower()} for k in TOPS], [DEEPER, GONE, PEOPLE]),
     "OdooMeetingBriefing": (briefing, [{}] + [{"customer": who(p)} for m in MEETINGS for p in m["partner_ids"][:1] if iso(m["start"]) >= TODAY][:2],
@@ -478,6 +479,28 @@ def hidden(view):
     return list(dict.fromkeys(found))
 
 
+# ── What a description may not do ──────────────────────────────────────────────────────────────────────────
+CLAIMS = re.compile(r"\bTHE (answer|first|one|only|question|place)\b|(?i:\bthe answer (for|to)\b)")
+COVERAGE_WITHIN = 320  # where a model's view of a description may be cut
+
+
+def overclaims(spec):
+    """Told that a view is THE answer, a client stops looking. So no claim of that kind; what is left out comes early;
+    and every parameter whose default leaves records out is named, with each value that brings them back or cuts them."""
+    said = " ".join(spec["description"].split())
+    if claim := CLAIMS.search(said):
+        yield f"the description claims too much: '{claim.group()}'; give example questions the view answers as run"
+    if not 0 <= said.find("Leaves out") <= COVERAGE_WITHIN:
+        yield f"the description has no 'Leaves out' in its first {COVERAGE_WITHIN} characters"
+    for p, declared in spec.get("params", {}).items():
+        narrows = declared.get("default") not in (None, "", 0, "all")
+        if narrows and not re.search(r"\b" + p + r"\b", said):
+            yield f"{p} is {json.dumps(declared['default'])} unless asked, which leaves records out, and the description does not name it"
+    examples = said.split("E.g. ", 1)
+    if len(examples) < 2 or '"' not in examples[1]:
+        yield "the description gives no example question (E.g. \"...\")"
+
+
 def main():
     only = sys.argv[sys.argv.index("--view") + 1] if "--view" in sys.argv else None
     agree = [l for l in DEALS if (status(l) == "open") != (l["active"] and l["probability"] < 100)]
@@ -501,7 +524,8 @@ def main():
             log.append({"args": args, "ok": not why, "why": why, "rows": len(rows), "calls": calls, "ms": ms})
             if why:
                 red.append(f"ROWS   {json.dumps(args)}: {why}")
-        said, counts = " ".join([spec["description"]] + [p.get("description", "") for p in spec.get("params", {}).values()]), {}
+        said, counts = " ".join(spec["description"].split()), {}
+        red += [f"SAID   {why}" for why in overclaims(spec)]
         for label, count, pattern in leaves:
             counts[label] = count({})
             if not re.search(pattern, said, re.I):

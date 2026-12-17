@@ -30,14 +30,13 @@
 
 - name: OdooPipelineReceivables
   description: >-
-    Deals at one stage, beside what their customers still owe. Every ACTIVE deal at the CRM stage,
-    open or won, with its customer (empty when the deal has none) and each posted customer invoice
-    that customer has not fully paid. One row per (deal, invoice); a deal whose customer owes nothing
-    appears once with empty invoice columns. In customer order, at most `limit` rows: dealsAtStage and
-    rowsInAll count what there is before the limit. Left out: archived deals, so every lost one;
-    unqualified leads; credit notes, which are not deducted; and invoices made out to the customer's
-    people or subsidiaries rather than to it. The question this answers: "who are we trying to sell
-    MORE to while they still owe us money?" An amount is in the currency beside it, major units.
+    Deals at one stage, beside what their customers still owe. Leaves out archived deals, so every
+    lost one, and unqualified leads; won deals at the stage are in. One stage per call, `stage` by
+    exact name (default Proposition); at most `limit` rows, in customer order: dealsAtStage and
+    rowsInAll count them all. One row per deal and unpaid invoice; invoice columns are empty when
+    nothing is owed, customer columns when the deal has no customer. Credit notes are not deducted,
+    and invoices to the customer's people or subsidiaries are not here. E.g. "who in Negotiation
+    still owes us money?" (stage Negotiation).
   synonyms: [company, account, client, debtor]
   outputLabel: PipelineReceivablesRow
   params:
@@ -69,18 +68,17 @@
     ORDER BY customer, toInteger(leadId), owed DESC, toInteger(invoiceId)
     LIMIT $limit
 
+# Grouped by partner id, so duplicate names and invoice numbers can neither inflate nor merge.
 - name: OdooReceivablesByCustomer
   description: >-
-    Customers ranked by what they still owe us. One row per debtor and currency: the count of posted
-    customer invoices not fully paid and the exact total still owed, largest first, top `limit` only.
-    Every debtor, whether or not Odoo ranks it a customer, archived ones too (archived says so).
-    debtorsInCurrency and totalOwedInCurrency are the whole book's for that row's currency, before the
-    limit: the same on each of its rows, so read one, never add them up, and never add two currencies.
-    THE answer for "who owes us most", "who still hasn't paid us", "unpaid customers", "total
-    receivables", "our most valuable customer by outstanding balance". Left out: drafts, cancelled
-    and paid invoices; and credit notes, which are not deducted. A debtor is the partner the invoice
-    is made out to, so a person there is a row of their own. Grouping is by partner id, so duplicate
-    names cannot merge. For one customer's whole position use OdooAccountSnapshot.
+    Customers ranked by what they still owe us. Leaves out draft, cancelled and paid invoices;
+    credit notes are not deducted. At most `limit` rows, one per debtor and currency, largest first.
+    debtorsInCurrency and totalOwedInCurrency cover every debtor in that row's currency, before the
+    limit: the same on each of its rows, so read one and never add them up. Every debtor counts,
+    archived ones too, ranked a customer by Odoo or not; a person invoiced directly is a row of
+    their own. E.g. "who owes us most?", "who still hasn't paid us?", "what are our total
+    receivables?", "our most valuable customer by outstanding balance". One company's whole
+    position: OdooAccountSnapshot.
   synonyms: [company, client, debtor]
   outputLabel: ReceivablesRow
   params:
@@ -103,18 +101,17 @@
     ORDER BY totalOwed DESC, toInteger(customerId) DESC
     LIMIT $limit
 
+# Totals and rows read one door twice, which the engine makes one read.
 - name: OdooOpenPipeline
   description: >-
-    The biggest open deals, with customer, stage, owner and win probability. Highest expected revenue
-    first, top `limit` only (a deal's figure is compared as a number, whatever its currency). openDealsInCurrency and expectedRevenueInCurrency are the whole
-    open pipeline's at that probability, in that row's currency, before the limit: the same on each of
-    its rows, so read one, never add them up. THE answer for "what deals are open", "pipeline by
-    customer", "biggest open opportunities", with minProbability for "over 60%" or "likely to close".
-    Open means active, neither won nor lost. Left out: won, lost and archived deals, and unqualified
-    leads; a deal with no customer is here with the customer empty. For won or everything but lost,
-    and for totals per stage or salesperson, OdooPipelineByStage / OdooPipelineBySalesperson with
-    their status parameter. The whole book: for ONE company's deals use OdooCompanyDeals, by exact
-    name or id, never this view filtered by a name afterwards.
+    The biggest open deals, with customer, stage, owner and win probability. Leaves out won, lost
+    and archived deals, and unqualified leads: for those, or everything but lost, use
+    OdooPipelineByStage with status. At most `limit`, ranked by the figure whatever its currency;
+    openDealsInCurrency and expectedRevenueInCurrency cover every open deal at that probability in
+    that row's currency, before the limit: the same on each of its rows, so read one and never add
+    them up. A deal with no customer has the customer empty. E.g. "our biggest open opportunities",
+    "deals likely to close" (minProbability 60). For ONE company's deals use OdooCompanyDeals, never
+    this view filtered by a name afterwards.
   synonyms: [account, client, rep]
   outputLabel: PipelineRow
   params:
@@ -146,14 +143,11 @@
 
 - name: OdooOpenPipelineTotal
   description: >-
-    How many open deals there are, and their total expected revenue. One row per
-    currency the deals are held in, so one row for most books; never add two currencies. THE answer for
-    "how big is our pipeline", "open pipeline total", "how many open deals/opportunities do we have",
-    "total expected revenue in the pipeline", and with minProbability the same over a win probability
-    ("how much pipeline is over 60%"). Open means active, neither won nor lost. Left out: won, lost and
-    archived deals, and unqualified leads; a deal with no customer counts. For "excluding lost", won, or
-    every deal, OdooPipelineByStage with its status parameter carries the total on each row; for the
-    deals themselves OdooOpenPipeline.
+    How many open deals there are, and their total expected revenue. Leaves out won, lost and
+    archived deals, and unqualified leads: for the pipeline excluding lost, or any other status, use
+    OdooPipelineByStage with status. Deals with no customer count. One row per currency: never add
+    two. E.g. "how big is our open pipeline?", "how many open deals do we have?", "how much open
+    pipeline is over 60%?" (minProbability 60).
   synonyms: [opportunity, lead, funnel, deals]
   outputLabel: PipelineTotalRow
   params:
@@ -172,15 +166,15 @@
 
 - name: OdooPipelineByStage
   description: >-
-    Deals per pipeline stage, with totals: open by default, or any status.
-    One row per stage, status and currency: how many deals, their total expected revenue, and the
-    probability-weighted total (expected revenue × win probability). OPEN DEALS ONLY unless status says
-    otherwise: not_lost is everything except lost, all is every deal, and one call covers it, since each
-    row says its status. totalDealsInCurrency, totalExpectedRevenueInCurrency and
-    totalWeightedRevenueInCurrency are the grand totals of every row returned in that currency: the
-    same on each of its rows, so read one, never add them up, and never add two currencies. THE answer for "pipeline by stage", "pipeline by stage excluding lost", "how much is in Proposition", "weighted pipeline", "where are our deals stuck". Two stages of one name are two rows, told apart by stageId.
-    Open means active, neither won nor lost; archived is a deal put away without being lost. Always left
-    out: unqualified leads (Odoo keeps them out of its pipeline too). A deal with no customer counts.
+    Deals per pipeline stage, with totals: open by default, or any status. Leaves out won, lost and
+    archived deals unless status says otherwise (not_lost = everything except lost; all), and always
+    unqualified leads. Deals with no customer count. Open = active, neither won nor lost; archived =
+    put away without being lost. One row per pipeline stage, status and currency: deals, expected
+    revenue, and weighted revenue (× win probability). The total…InCurrency columns are the grand
+    totals of all rows in that currency: the same on each of its rows, so read one and never add
+    them up. Two stages of one name are two rows, told apart by stageId. E.g. "open pipeline by
+    stage", "how much is in Proposition?", "weighted pipeline", "where are our deals stuck?",
+    "pipeline by stage excluding lost" (status not_lost), "every deal by stage" (status all).
   synonyms: [opportunity, lead, funnel]
   outputLabel: PipelineStageRow
   params:
@@ -215,15 +209,15 @@
 
 - name: OdooPipelineBySalesperson
   description: >-
-    Deals per salesperson, with totals: open by default, or any status.
-    One row per salesperson, status and currency: how many deals, their total expected revenue, and the
-    probability-weighted total (expected revenue × win probability). OPEN DEALS ONLY unless status says
-    otherwise: not_lost is everything except lost, all is every deal, and one call covers it, since each
-    row says its status. totalDealsInCurrency, totalExpectedRevenueInCurrency and
-    totalWeightedRevenueInCurrency are the grand totals of every row returned in that currency: the
-    same on each of its rows, so read one, never add them up, and never add two currencies. THE answer for "pipeline by rep", "whose pipeline is biggest", "how much is each salesperson carrying", "who has won most". Unassigned deals are under an empty salesperson; two people of one name are two rows, told apart by salespersonId.
-    Open means active, neither won nor lost; archived is a deal put away without being lost. Always left
-    out: unqualified leads (Odoo keeps them out of its pipeline too). A deal with no customer counts.
+    Deals per salesperson, with totals: open by default, or any status. Leaves out won, lost and
+    archived deals unless status says otherwise (not_lost = everything except lost; all), and always
+    unqualified leads. Deals with no customer count. Open = active, neither won nor lost; archived =
+    put away without being lost. One row per salesperson, status and currency: deals, expected
+    revenue, and weighted revenue (× win probability). The total…InCurrency columns are the grand
+    totals of all rows in that currency: the same on each of its rows, so read one and never add
+    them up. Unassigned deals have the salesperson empty; two people of one name are two rows, told
+    apart by salespersonId. E.g. "open pipeline by rep", "how much is each salesperson carrying?",
+    "who has won most?" (status won), "deals per rep excluding lost" (status not_lost).
   synonyms: [opportunity, lead]
   outputLabel: PipelineOwnerRow
   params:
@@ -258,11 +252,14 @@
 
 - name: OdooWins
   description: >-
-    Deals won, biggest first, optionally within a date window. Each won deal with its customer (empty when it has none), value, salesperson and the day it was won; top `limit` only (a deal's figure is compared as a number, whatever its currency). winsInCurrency and valueWonInCurrency are every such deal's in the window, in that row's currency, before the limit: the same on each of its rows, so read one, never add them up. Left out: open, lost and archived deals. THE answer for "our biggest win", "what did we win last quarter/month", "how much have we won", "recent wins", "deals closed won".
-    since/until window the day the deal was marked won (UTC), both inclusive, 'YYYY-MM-DD'; left out,
-    all time. A won deal Odoo holds no closing day for is in the all-time answer and in no window. The
-    whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never this view
-    filtered by a name afterwards.
+    Deals won, biggest first, optionally within a date window. Leaves out open, lost and archived
+    deals, and unqualified leads. At most `limit`, ranked by the figure whatever its currency;
+    winsInCurrency and valueWonInCurrency cover every one in the window, before the limit, in that
+    row's currency: the same on each of its rows, so read one and never add them up. since/until are
+    UTC days, inclusive; one with no closing day is in no window. A deal with no customer has the
+    customer empty. E.g. "our biggest wins", "how much have we won?", "what did we win last
+    quarter?" (since, until). For ONE company's deals use OdooCompanyDeals, never this view filtered
+    by a name afterwards.
   synonyms: [opportunity, rep]
   outputLabel: WinRow
   params:
@@ -297,13 +294,18 @@
            [x IN totals WHERE x.currency = l.currency][0].value AS valueWonInCurrency
     ORDER BY value DESC, toInteger(leadId) DESC
 
+# Odoo archives a lost deal and hides archived records; HAS_ANY_LEAD asks for both.
 - name: OdooLosses
   description: >-
-    Deals lost, biggest first, with the reason Odoo recorded. Each lost deal with its customer (empty when it has none), value, salesperson, reason (empty when none was given) and the day it was lost; top `limit` only (a deal's figure is compared as a number, whatever its currency). lossesInCurrency and valueLostInCurrency are every such deal's in the window, in that row's currency, before the limit: the same on each of its rows, so read one, never add them up. Left out: open and won deals, and deals archived without being lost, which are not losses. Odoo archives a lost deal; this reads them anyway. THE answer for "what did we lose", "why do we lose deals", "biggest lost opportunities this quarter".
-    since/until window the day the deal was marked lost (UTC), both inclusive, 'YYYY-MM-DD'; left out,
-    all time. A lost deal Odoo holds no closing day for is in the all-time answer and in no window. The
-    whole book: for ONE company's deals use OdooCompanyDeals, by exact name or id, never this view
-    filtered by a name afterwards.
+    Deals lost, biggest first, with the reason Odoo recorded. Leaves out open and won deals, deals
+    archived without being lost, and unqualified leads. At most `limit`, ranked by the figure
+    whatever its currency; lossesInCurrency and valueLostInCurrency cover every one in the window,
+    before the limit, in that row's currency: the same on each of its rows, so read one and never
+    add them up. since/until are UTC days, inclusive; one with no closing day is in no window. The
+    reason is empty when none was given. A deal with no customer has the customer empty. E.g. "our
+    biggest lost opportunities", "why do we lose deals?", "what did we lose this quarter?" (since,
+    until). For ONE company's deals use OdooCompanyDeals, never this view filtered by a name
+    afterwards.
   synonyms: [opportunity, rep, churn]
   outputLabel: LossRow
   params:
@@ -340,10 +342,10 @@
 
 - name: OdooCustomerCount
   description: >-
-    How many customers we have: partners we have sold to or invoiced. One row, one number: Odoo's
-    customer_rank above zero, companies and any person invoiced directly. THE answer for "how many
-    customers do we have", "number of clients/accounts". Left out: archived partners, and prospects,
-    who have bought nothing; every company the CRM knows is OdooCompanies.
+    How many customers we have: partners we have sold to or invoiced. Leaves out archived partners,
+    and prospects, who have bought nothing. One number (Odoo's customer_rank above zero), companies
+    and any person invoiced directly. E.g. "how many customers do we have?", "number of clients".
+    Every company, prospects too: OdooCompanies.
   outputLabel: CustomerCountRow
   cypher: |
     MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_PARTNER]->(c:OdooCustomer)
@@ -352,14 +354,13 @@
 
 - name: OdooOutstandingInvoices
   description: >-
-    The biggest unpaid invoices, with who owes each and when it was due. Each posted customer invoice
-    not fully paid, with the partner it is made out to, the amount still owed, its currency and due
-    date; top `limit` only, ranked by the figure whatever its currency. invoicesInCurrency and
-    totalOwedInCurrency are every unpaid invoice's in that row's currency, before the limit: the same
-    on each of its rows, so read one, never add them up. THE answer for "biggest outstanding invoices",
-    "largest unpaid invoices", "which invoices are open". status is not_paid, partial, or blocked (still
-    owed, held back from chasing). Not only overdue ones: compare due with today. Left out: drafts,
-    cancelled and paid invoices, credit notes (not deducted) and supplier bills.
+    The biggest unpaid invoices, with who owes each and when it was due. Leaves out draft, cancelled
+    and paid invoices, supplier bills, and credit notes, which are not deducted. At most `limit`,
+    ranked by the figure whatever its currency; invoicesInCurrency and totalOwedInCurrency cover
+    every unpaid invoice in that row's currency, before the limit: the same on each of its rows, so
+    read one and never add them up. Not only overdue ones: compare due with today. status is
+    not_paid, partial, or blocked (owed, but held back from chasing). E.g. "our biggest outstanding
+    invoices", "the 50 largest unpaid invoices" (limit 50).
   synonyms: [company, account, client, receivable, debtor, bill]
   outputLabel: OutstandingInvoiceRow
   params:
@@ -384,14 +385,14 @@
            [x IN totals WHERE x.currency = i.currency][0].value AS totalOwedInCurrency
     ORDER BY owed DESC, toInteger(invoiceId) DESC
 
+# Reading it also keys each company to the vocabulary's CustomerAccount, which is how an account-level surface
+# comes to know about a company sales is courting and nobody bills yet.
 - name: OdooCompanies
   description: >-
-    Every company the CRM knows, customers and prospects, with its website. Also its city, owner and
-    relationship (customer / prospect / other); your own companies' records are among them. Left out:
-    the people at them, and archived companies. No limit, so a row per company. THE answer for "which
-    companies are in the CRM". Reading it also keys each of them to the business vocabulary's
-    CustomerAccount, which is how an account-level surface comes to know about a company sales is
-    courting and nobody bills yet.
+    Every company the CRM knows, customers and prospects, with its website. Leaves out archived
+    companies, and the people at companies. One row each, no limit, with city, owner and
+    relationship (customer, prospect, other); your own companies' records are among them. E.g.
+    "which companies are in the CRM?", "which of our accounts are prospects?"
   synonyms: [client, organization]
   outputLabel: OdooCompanyRow
   cypher: |
@@ -406,17 +407,15 @@
 # what was asked, so that a miss can be told from a mistake.
 - name: OdooAccountSnapshot
   description: >-
-    One company's position: what it owes, its open deals, wins and losses. One row per company of that
-    exact name (companiesWithThisName says how many share it, customerId which is which): unpaid
-    invoices and the total still owed, open deals and their expected revenue, what we have won from it,
-    how many deals we lost and how many were archived without being lost. THE answer for "how are we
-    doing with X", "X's account", "what does X owe and what are we selling them". When no company has that exact name there is one row: match says so, every figure is empty, and otherCompaniesWithNearNames lists up to five companies whose names contain it, each a DIFFERENT company.
-    Invoices and deals are those filed on the company record itself — not its subsidiaries' and
-    not the people at it; for its group use OdooCompanyGroup. Left out: drafts, paid invoices, credit
-    notes (not deducted) and unqualified leads. Deal figures are in `currency`, what is owed in
-    `owedCurrency`; where a company has more than one, the figure is empty and owedByCurrency or
-    dealValueByCurrency has each. An archived company is found, and archived says so. Totals only: per
-    deal, stage or window use OdooCompanyDeals.
+    One company's position: what it owes, its open deals, wins and losses. Leaves out what is filed
+    on its subsidiaries (see OdooCompanyGroup) or its people; draft and paid invoices; and
+    unqualified leads. Credit notes are not deducted. Archived companies are here, marked archived;
+    archivedDeals were put away without being lost. One row per company of that exact name: several
+    may share it (companiesWithThisName), each its own row. No company of that exact name: one row
+    whose match says so, with no figures and up to five otherCompaniesWithNearNames, each a
+    DIFFERENT company. A figure in more than one currency is empty, with each in owedByCurrency or
+    dealValueByCurrency. E.g. "how are we doing with X?", "what does X owe, and what are we selling
+    them?" Deal by deal: OdooCompanyDeals.
   synonyms: [opportunity, lead, client, receivable]
   outputLabel: OdooAccountSnapshotRow
   params:
@@ -474,15 +473,12 @@
 # around it: its edit distance IS the difference in length, and that is the order.
 - name: OdooFindCompany
   description: >-
-    Find CRM companies from a name or a fragment of one: candidate names and Odoo ids ONLY, no
-    amounts. THE first step when only part of a company's name is known, or when a view asked by
-    exact name found none. The exact match comes FIRST, with exactName true (several, when companies
-    share the name); then the closest names, nearest first (fewest characters added to what was
-    asked), never alphabetically. At most `limit`; candidatesInAll counts them all. Companies only, not
-    people; archived ones are here and archived says so. No row means no company's name contains it.
-    When an exact record exists, answer for it alone: a candidate whose name differs by a legal
-    suffix, prefix or code is a DIFFERENT company, so report it as a near match in a separate
-    sentence, never as the one asked about, and never its figures as theirs or added to theirs.
+    Find companies from part of a name: candidate names and ids, no figures. Leaves out people;
+    archived companies are here, marked archived. At most `limit` (candidatesInAll counts all): the
+    exact name first with exactName true, then the nearest. No row: no company's name contains it. A
+    candidate whose name differs by a suffix, prefix or code is a DIFFERENT company: report it as a
+    near match, never its figures as the asked one's. E.g. "which companies are called something
+    like X?", "what is X's id?"
   finder: true
   synonyms: [account, client]
   outputLabel: OdooFoundCompanyRow
@@ -514,17 +510,15 @@
 # (Odoo filters by it), then the deals filed on it that the status asks for.
 - name: OdooCompanyDeals
   description: >-
-    One company's deals (opportunities), by exact name or Odoo id. Each with its stage, status,
-    salesperson, expected revenue, currency, win probability and close day. Every status unless
-    `status` narrows it: open, won, lost, or archived (put away without being lost). dealsFound counts
-    the rows that are deals. THE answer for "<company>'s open opportunities by stage", "what did we win
-    or lose with <company> in 2026", "who owns the <company> deal", "<company>'s largest opportunity".
-    Never answer one company from OdooOpenPipeline, OdooWins or OdooLosses filtered by a name.
-    Companies that share the name are all here, told apart by customerId; companiesWithThisName
-    counts them. When no company has that exact name there is one row: match says so, every figure is empty, and otherCompaniesWithNearNames lists up to five companies whose names contain it, each a DIFFERENT company.
-    A company with no such deal is one row with dealsFound 0 and the deal columns empty. Left out:
-    unqualified leads, and deals filed on its subsidiaries (OdooCompanyGroup lists those) or on
-    the people at it. An archived company is found, and archived says so.
+    One company's deals (opportunities), by exact name or Odoo id. Leaves out unqualified leads, and
+    deals filed on its subsidiaries (see OdooCompanyGroup) or its people. Every status by default:
+    open, won, lost, and archived (put away without being lost); status and since/until narrow it.
+    dealsFound counts the deals; none is one row with 0. Archived companies are here, marked
+    archived; several companies may share a name (companiesWithThisName), told apart by customerId.
+    No company of that exact name: one row whose match says so, with no figures and up to five
+    otherCompaniesWithNearNames, each a DIFFERENT company. E.g. "who owns the X deal?", "X's largest
+    opportunity", "X's open deals by stage" (status open), "what did we win from X in 2026?" (status
+    won, since, until).
   synonyms: [account, client, rep]
   outputLabel: OdooCompanyDealRow
   params:
@@ -584,13 +578,13 @@
 # group, rather than picking one.
 - name: OdooCompanyGroup
   description: >-
-    A company with its parent and every subsidiary, by exact name. The parent company it belongs to,
-    and every company Odoo files beneath it, up to four levels down: a company five or more levels below is NOT here (ask again from the one at depth 4), with how deep each sits and the chain that
-    reaches it. THE answer for "X and its subsidiaries", "which companies belong to X", "who owns X".
-    One row per subsidiary; a company with none answers one row with the subsidiary columns empty.
-    Companies that share the name each answer with their own group, told apart by companyId. When no company has that exact name there is one row: match says so, every figure is empty, and otherCompaniesWithNearNames lists up to five companies whose names contain it, each a DIFFERENT company.
-    For part of a name use OdooCompanyGroupSearch, for an id OdooCompanyGroupById. Archived companies
-    are here, and archived / subsidiaryArchived say so. Left out: the people at them.
+    A company with its parent and every subsidiary, by exact name. Leaves out the people at them,
+    and companies five or more levels below (ask again from one at depth 4). Archived companies are
+    here, marked archived or subsidiaryArchived. One row per subsidiary, with its depth and the
+    chain that reaches it; none is one row with those columns empty. Several companies may share the
+    name, told apart by companyId. No company of that exact name: one row whose match says so, with
+    no figures and up to five otherCompaniesWithNearNames, each a DIFFERENT company. E.g. "X and its
+    subsidiaries", "who owns X?" Part of a name: OdooCompanyGroupSearch.
   synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:
@@ -631,10 +625,11 @@
 # the parent is reported as a source that did not answer (SOURCE_UNAVAILABLE) and the view fails.
 - name: OdooCompanyGroupById
   description: >-
-    A company with its parent and every subsidiary, by Odoo partner id. The same answer as
-    OdooCompanyGroup for one id: up to four levels down: a company five or more levels below is NOT here (ask again from the one at depth 4). Use it when the id is known (from another row's companyId or
-    customerId): an id names exactly one company. When no company has that id, a person's included, match
-    says so and the rest is empty. Archived companies are here, and archived / subsidiaryArchived say so.
+    A company with its parent and every subsidiary, by Odoo partner id. Leaves out the people at
+    them, and companies five or more levels below (ask again from one at depth 4). Archived
+    companies are here, marked archived or subsidiaryArchived. For an id from another row's
+    companyId or customerId; no company with that id is one row whose match says so. E.g. "the
+    subsidiaries of company 42".
   synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:
@@ -667,13 +662,11 @@
 
 - name: OdooCompanyGroupSearch
   description: >-
-    Company groups for every company whose name contains a fragment. An explicit search, ignoring
-    case, for when the exact name is not known ("groups of companies called something like 'acme'").
-    Each matching company answers with its own group, up to four levels down: a company five or more levels below is NOT here (ask again from the one at depth 4), so 'Acme' answers 'Acme Corp' and 'Acme
-    Freight' alike: they are different companies, so check the company column before reading a group as
-    the one meant. No row means no company's name contains it. Archived companies are here, and
-    archived / subsidiaryArchived say so; people are left out. When the exact name is known,
-    OdooCompanyGroup answers that company alone.
+    Company groups for every company whose name contains a fragment. Leaves out the people at them,
+    and companies five or more levels below each match. Archived companies are here, marked archived
+    or subsidiaryArchived. Every match answers with its own group, ignoring case, and each is a
+    DIFFERENT company: read the company column. No row: no name contains it. E.g. "groups of
+    companies called something like acme". The exact name: OdooCompanyGroup.
   synonyms: [account, client, organization]
   outputLabel: OdooCompanyGroupRow
   params:

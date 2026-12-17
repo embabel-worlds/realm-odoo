@@ -99,7 +99,7 @@
     # means it ("open or decided"); the pipeline is `WHERE o.status = 'open'`.
     - { anchorLabel: OdooBook, relationship: HAS_ANY_LEAD, keyField: scope,
         recordKeyField: scopeKey, producer: leadsAll, maxFanoutTotal: 50000, implicitDoor: true,
-        description: "Every deal on the book: open, won, lost and archived, with or without a customer, biggest expected revenue first. Say which you mean and Odoo applies it: open `l.won_status = 'pending' AND l.active = true`, everything but lost `l.won_status IN ['pending', 'won']`. Totals by stage or owner for any of these: OdooPipelineByStage and OdooPipelineBySalesperson, with their status parameter." }
+        description: "Every deal on the book: open, won, lost and archived, with or without a customer, biggest expected revenue first. Say which you mean and Odoo applies it: open `l.won_status = 'pending' AND l.active = true`, everything but lost `l.won_status IN ['pending', 'won']`." }
     # Won and lost only, cached an hour: a decided deal almost never changes. The door for wins,
     # losses and win rates over a window, which no longer re-read the open pipeline to find them.
     - { anchorLabel: OdooBook, relationship: HAS_DECIDED_LEAD, keyField: scope,
