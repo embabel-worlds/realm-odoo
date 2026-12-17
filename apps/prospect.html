@@ -118,7 +118,7 @@ LIMIT $limit</pre>
 WHERE l.type = &#x27;opportunity&#x27; AND l.won_status = &#x27;pending&#x27; AND l.active = true
 WITH l ORDER BY l.expected_revenue DESC, toInteger(l.id) DESC LIMIT $limit
 OPTIONAL MATCH (l)-[:LEAD_OF]-&gt;(c:OdooCustomer)
-OPTIONAL MATCH (l)-[:HAS_ANY_MESSAGE]-&gt;(msg:OdooMessage) WHERE msg.message_type IN [&#x27;comment&#x27;, &#x27;email&#x27;]
+OPTIONAL MATCH (l)-[:HAS_MESSAGE]-&gt;(msg:OdooMessage) WHERE msg.writtenBy = &#x27;person&#x27;
 WITH l, c, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
 WITH l, c, collect(msg.body) AS bodies
 OPTIONAL MATCH (c)-[:HAS_DIFFBOT_ORG]-&gt;(d:DiffbotOrganization)
@@ -158,7 +158,7 @@ WITH m, c, sum(invoices) AS unpaid,
      collect(CASE WHEN owedIn IS NOT NULL THEN {currency: owedIn, owed: amount, invoices: invoices} END) AS owedBy
 OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]-&gt;(l:OdooLead)
 WHERE l.type = &#x27;opportunity&#x27; AND l.won_status = &#x27;pending&#x27; AND l.active = true
-OPTIONAL MATCH (l)-[:HAS_ANY_MESSAGE]-&gt;(msg:OdooMessage) WHERE msg.message_type IN [&#x27;comment&#x27;, &#x27;email&#x27;]
+OPTIONAL MATCH (l)-[:HAS_MESSAGE]-&gt;(msg:OdooMessage) WHERE msg.writtenBy = &#x27;person&#x27;
 WITH m, c, unpaid, owedBy, l, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
 WITH m, c, unpaid, owedBy, l, collect(msg.body) AS bodies
 WITH m, c, unpaid, owedBy,

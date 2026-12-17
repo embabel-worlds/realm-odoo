@@ -3,8 +3,9 @@
 # Odoo's own labels and help text. EVERY type is virtual — nothing is mirrored; a traversal
 # fetches through the middle tier at query time.
 #
-#   MATCH (q:OdooStagePipeline {stage:'Proposition'})-[:HAS_LEAD]->(l:OdooLead)
-#   OPTIONAL MATCH (l)-[:LEAD_OF]->(c:OdooCustomer)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
+#   MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.stage = 'Proposition' AND l.active = true
+#   OPTIONAL MATCH (l)-[:LEAD_OF]->(c:OdooCustomer)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+#   WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
 #   RETURN c.name, l.name, l.expected_revenue, i.name, i.amount_residual
 #
 # TWO CLOCKS. Odoo keeps two kinds of date, and a question has to say which it means:
@@ -23,17 +24,6 @@
 # `currency: currency` (the row's ISO code is in `currency`); a model writing a query sees both
 # under the type, so the descriptions say only what those fields cannot — which clock, and why.
 
-- name: OdooStagePipeline
-  visibility: internal
-  description: >-
-    The active deals at one CRM stage, open or won (not archived, so not lost), pinned by the stage's NAME exactly as Odoo shows it.
-    Stages are each business's own; Odoo's defaults are 'New', 'Qualified', 'Proposition' and
-    'Won'. Pin it with a literal and traverse HAS_LEAD: MATCH (q:OdooStagePipeline
-    {stage:'Proposition'})-[:HAS_LEAD]->(l). It is not stored and does not need to exist. The
-    stages in use are the distinct `stage` values of the leads.
-  properties:
-    stage: { description: "The stage name, exactly as Odoo shows it (case and spelling matter). Odoo's defaults are 'New', 'Qualified', 'Proposition' and 'Won'; each business has its own.", metadata: { identity: "true" } }
-
 - name: OdooLead
   visibility: internal
   # A child of the business vocabulary's Opportunity (realm-business-vocabulary, which must
@@ -47,8 +37,8 @@
     probabilityPercent is Odoo's 0–100.
     Doors from OdooBook: HAS_ANY_LEAD (every deal, nothing left out; what a bare MATCH
     (o:Opportunity) takes, and what the views read). Open is `l.won_status = 'pending' AND l.active =
-    true`; not lost is `l.won_status IN ['pending', 'won']`. Narrower: HAS_OPEN_LEAD (active, under
-    100%), HAS_DECIDED_LEAD (won and lost only, cached an hour). From a customer: HAS_OPPORTUNITY (all of its deals). One deal by id is one call:
+    true`; not lost is `l.won_status IN ['pending', 'won']`. Decided is `l.won_status IN ['won', 'lost']`; one stage is
+    `l.stage = 'Proposition'`. From a customer: HAS_OPPORTUNITY (all of its deals). One deal by id is one call:
     MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id = $id. Filters on status, stage,
     ownerName, partner_id, type, the amounts, probabilityPercent and the dates are applied by
     Odoo, not after the fetch. A deal with no customer is here too, partner_id null.
@@ -78,38 +68,20 @@
     date_closed: { format: "ISO 8601 timestamp, UTC (yyyy-MM-ddTHH:mm:ssZ)", description: "SYSTEM clock: when the deal was marked won or lost. Null while open. The close date for 'won last quarter'." }
     date_deadline: { format: yyyy-MM-dd, description: "BUSINESS date: the expected closing date the salesperson set, no zone. Null when nobody set one." }
     date_last_stage_update: { format: "ISO 8601 timestamp, UTC (yyyy-MM-ddTHH:mm:ssZ)", description: "SYSTEM clock: when the deal last moved stage. How long a deal has sat still." }
-    closeOn: { format: yyyy-MM-dd, description: "date_deadline while open; the UTC day of date_closed once decided. Odoo applies a window on it through HAS_DECIDED_LEAD only; for decided deals write closedOn." }
+    closeOn: { format: yyyy-MM-dd, description: "date_deadline while open; the UTC day of date_closed once decided. For a window over decided deals write closedOn." }
     closedOn: { format: yyyy-MM-dd, description: "The UTC day of date_closed. Null on an open deal, and on a decided one Odoo holds no closing date for. A window on it is applied by Odoo." }
-    lostReason: "Why a lost deal was lost, as Odoo names the reason ('Too expensive'). Null when none was given, or when reached by HAS_OPEN_LEAD or a stage."
+    lostReason: "Why a lost deal was lost, as Odoo names the reason ('Too expensive'). Null when none was given."
     user_id: "The salesperson's Odoo user id (bare). Their NAME is `ownerName`."
     ownerName: "The salesperson who owns the deal, by name. `l.ownerName = $name` is applied by Odoo."
     sourceUrl: "Opens this deal in Odoo."
-    stageKey: "Set only on a lead reached through OdooStagePipeline (the stage it was fetched under); null otherwise. For a lead's stage read `stage`."
     scopeKey: "Echo of the book scope this lead was fetched under."
   virtualJoins:
-    - { anchorLabel: OdooBook, relationship: HAS_OPEN_LEAD, keyField: scope,
-        recordKeyField: scopeKey, producer: leadsOpenAll, maxFanoutTotal: 50000,
-        description: "Every active record under 100% probability, any stage, biggest expected revenue first; unqualified leads too (type). LEAVES OUT won, lost and archived deals: for anything but the open pipeline use HAS_ANY_LEAD. Odoo applies the deal filters, so `WHERE l.stage = 'Proposition'` or `l.ownerName = '…'` reads only those." }
-    # The same door WIDENED to closed deals. HAS_OPEN_LEAD is the pipeline and stops at
-    # what is still in play — 1,200 of 2,000 on this book — so a per-account question that
-    # counts what was WON or LOST cannot be answered through it, and had to fan out one
-    # call per account instead. Named apart from HAS_OPEN_LEAD rather than replacing it:
-    # "the pipeline" and "every deal ever" are different questions and both get asked.
     # implicitDoor: a bare `MATCH (o:Opportunity)` takes THIS door — every deal, as the vocabulary
     # means it ("open or decided"); the pipeline is `WHERE o.status = 'open'`.
     - { anchorLabel: OdooBook, relationship: HAS_ANY_LEAD, keyField: scope,
         recordKeyField: scopeKey, producer: leadsAll, maxFanoutTotal: 50000, implicitDoor: true,
         description: "Every deal on the book: open, won, lost and archived, with or without a customer, biggest expected revenue first. Say which you mean and Odoo applies it: open `l.won_status = 'pending' AND l.active = true`, everything but lost `l.won_status IN ['pending', 'won']`." }
-    # Won and lost only, cached an hour: a decided deal almost never changes. The door for wins,
-    # losses and win rates over a window, which no longer re-read the open pipeline to find them.
-    - { anchorLabel: OdooBook, relationship: HAS_DECIDED_LEAD, keyField: scope,
-        recordKeyField: scopeKey, producer: leadsDecidedAll, maxFanoutTotal: 50000,
-        description: "Every DECIDED deal — won or lost — newest decision first. LEAVES OUT open deals and those archived without being lost (HAS_ANY_LEAD has them all). Good for 'biggest win this quarter', 'what did we lose and why' and win rates: `WHERE l.status = 'won' AND l.closeOn >= '2026-10-01'` is one filtered read." }
-    - { anchorLabel: OdooStagePipeline, relationship: HAS_LEAD, keyField: stage,
-        recordKeyField: stageKey, producer: leadsByStage,
-        description: "Every ACTIVE deal sitting at this pipeline stage, open or won. LEAVES OUT archived deals, so every lost one; HAS_ANY_LEAD with `l.stage = …` has them." }
-    # EVERY deal with the customer: open, won and lost. The two doors above are the pipeline;
-    # this is the history, and a question about an account needs the history.
+    # EVERY deal with the customer: open, won and lost: a question about an account needs the history.
     # materializedKeyField: once the book's leads are swept, a customer's opportunities are the swept
     # leads whose partner_id is its id — no fetch per customer (embabel/me#1489).
     - { anchorLabel: OdooCustomer, relationship: HAS_OPPORTUNITY, keyField: id,
@@ -252,12 +224,13 @@
   description: >-
     One Odoo invoice (account.move), identified by `id`. amount_residual is what is still owed,
     amount_total the total, in `currency`, major units. Doors, from OdooBook or a customer:
-    HAS_UNPAID_INVOICE (what a bare MATCH takes) is posted customer invoices not fully paid ONLY;
-    HAS_ANY_INVOICE is every kind and state — credit notes, vendor bills, drafts, paid — so filter it
-    on move_type, state and payment_state. invoice_date_due is the BUSINESS due date
+    HAS_ANY_INVOICE (what a bare MATCH takes) is every kind and state — credit notes, vendor bills, drafts,
+    paid — so ALWAYS filter it: still owed to us is `i.move_type = 'out_invoice' AND i.state = 'posted' AND
+    i.amount_residual > 0`. invoice_date_due is the BUSINESS due date
     ('YYYY-MM-DD'); overdue means due before today. INVOICE_OF reaches the partner it is made out to. Filters on partner_id, amounts, dates,
     payment_state and currency are applied by Odoo. Example — overdue by more than 30 days:
-    MATCH (b:OdooBook)-[:HAS_UNPAID_INVOICE]->(i) WHERE i.invoice_date_due < '2026-10-25'
+    MATCH (b:OdooBook)-[:HAS_ANY_INVOICE]->(i) WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND
+    i.amount_residual > 0 AND i.invoice_date_due < '2026-10-25'
     RETURN i.name, i.amount_residual, i.currency.
   properties:
     id: { description: "Odoo account.move id. Write it quoted ('512').", metadata: { identity: "true" } }
@@ -270,35 +243,19 @@
     invoice_date: { format: yyyy-MM-dd, description: "BUSINESS date the invoice was issued." }
     invoice_date_due: { format: yyyy-MM-dd, description: "BUSINESS date payment is due. Overdue is `i.invoice_date_due < '<today>'`, applied by Odoo." }
     payment_state: "'not_paid' (nothing received), 'partial' (part received), 'blocked' (still owed, held back from chasing), 'in_payment', 'paid' or 'reversed'. Still owed is the first three."
-    move_type: "'out_invoice' (a customer invoice), 'out_refund' (a credit note to a customer), 'in_invoice' and 'in_refund' (a supplier's), 'entry' (a journal entry). Set only through HAS_ANY_INVOICE."
-    state: "'draft', 'posted' or 'cancel'. Set only through HAS_ANY_INVOICE; through HAS_UNPAID_INVOICE every one is posted."
+    move_type: "'out_invoice' (a customer invoice), 'out_refund' (a credit note to a customer), 'in_invoice' and 'in_refund' (a supplier's), 'entry' (a journal entry)."
+    state: "'draft', 'posted' or 'cancel'. Only a posted invoice is owed."
     sourceUrl: "Opens this invoice in Odoo."
     partnerKey: "The partner id this invoice is attributed to — the same as partner_id."
     scopeKey: "Echo of the book scope this invoice was fetched under."
   virtualJoins:
-    - { anchorLabel: OdooBook, relationship: HAS_UNPAID_INVOICE, keyField: scope,
-        recordKeyField: scopeKey, producer: invoicesUnpaidAll, maxFanoutTotal: 50000, implicitDoor: true,
-        description: "Posted customer invoices whose payment_state is not_paid or partial, largest amount still owed first. LEAVES OUT invoices blocked from chasing, credit notes, drafts and paid ones: HAS_ANY_INVOICE has them all." }
-    # Nothing left out. The views read this and say in their own WHERE what they mean.
+    # Nothing left out, and what a bare MATCH takes. The views read this and say in their own WHERE what they mean.
     - { anchorLabel: OdooBook, relationship: HAS_ANY_INVOICE, keyField: scope,
-        recordKeyField: scopeKey, producer: invoicesAll, maxFanoutTotal: 50000,
+        recordKeyField: scopeKey, producer: invoicesAll, maxFanoutTotal: 50000, implicitDoor: true,
         description: "Every account.move on the book: customer invoices, credit notes, vendor bills and journal entries, draft, posted or cancelled. ALWAYS filter it; still owed to us is `i.move_type = 'out_invoice' AND i.state = 'posted' AND i.payment_state IN ['not_paid', 'partial', 'blocked']`, which Odoo applies." }
     - { anchorLabel: OdooCustomer, relationship: HAS_ANY_INVOICE, keyField: id,
         recordKeyField: partnerKey, producer: invoicesByPartner,
         description: "Every invoice, credit note and bill made out to this partner, any state. ALWAYS filter it, as on the book's door of the same name." }
-    # materializedKeyField: once the book's unpaid invoices are swept (HAS_UNPAID_INVOICE from
-    # OdooBook), a customer's are the swept invoices whose partner_id is its id — no fetch per
-    # customer, which is refused above maxAnchors on a book of thousands (embabel/me#1489).
-    - { anchorLabel: OdooCustomer, relationship: HAS_UNPAID_INVOICE, keyField: id,
-        recordKeyField: partnerKey, producer: unpaidInvoicesByPartner, materializedKeyField: partner_id,
-        description: "This customer's posted invoices, payment_state not_paid or partial; blocked ones, credit notes and drafts LEFT OUT (HAS_ANY_INVOICE has them). One call for any number of customers." }
-    # Same records, anchored one hop EARLIER: lead and invoice both carry partner_id, so the
-    # pipeline question reaches invoices at depth 2 (a branch off the lead) instead of a
-    # depth-3 chain — which the engine currently loses silently (platform issue; see realm
-    # notes). Same producer, same filter, stated twice on purpose.
-    - { anchorLabel: OdooLead, relationship: CUSTOMER_OWES, keyField: partner_id,
-        recordKeyField: partnerKey, producer: unpaidInvoicesByPartner,
-        description: "Unpaid invoices of the customer this deal is with." }
 
 - name: OdooOrder
   visibility: internal
@@ -327,9 +284,8 @@
   description: >-
     The whole Odoo book, pinned by the LITERAL scope 'all' — write MATCH (b:OdooBook
     {scope:'all'}) (or bare: it defaults) and traverse. The door for questions about the SETS:
-    HAS_ANY_LEAD, HAS_ANY_PARTNER, HAS_ANY_INVOICE, HAS_ANY_MEETING (nothing left out), and
-    HAS_CUSTOMER, HAS_COMPANY, HAS_PARTNER, HAS_OPEN_LEAD, HAS_DECIDED_LEAD, HAS_UNPAID_INVOICE,
-    HAS_MEETING, HAS_ACTIVITY, HAS_MESSAGE (each leaves something out, and says what). It holds what
+    HAS_ANY_LEAD, HAS_ANY_PARTNER, HAS_ANY_INVOICE, HAS_ANY_MEETING, HAS_MESSAGE (nothing left out), and
+    HAS_CUSTOMER, HAS_COMPANY, HAS_PARTNER, HAS_MEETING, HAS_ACTIVITY (each leaves something out, and says what). It holds what
     the API key's user may see: a company of yours that user has no access to is not in it. It is not stored and does not need
     to exist.
   properties:
@@ -381,9 +337,10 @@
   # BELIEVES lives in these, which is why "is this problem mentioned anywhere?" reads them.
   parents: [AccountNote]
   description: >-
-    One note or email in Odoo's chatter (mail.message), identified by `id`, written on a deal
-    (model 'crm.lead') or on a company or person ('res.partner'); tracking entries like "Stage
-    changed" are excluded. body is HTML as Odoo stores it. date is the SYSTEM clock, UTC; writtenOn its
+    One entry in Odoo's chatter (mail.message), identified by `id`, on a deal (model 'crm.lead') or on a
+    company or person ('res.partner'): what people wrote AND what Odoo logged itself, such as "Stage
+    changed". What a person wrote is `n.writtenBy = 'person'` (Odoo's comment and email kinds), which Odoo
+    applies; say it wherever notes or conversation are meant. body is HTML as Odoo stores it. date is the SYSTEM clock, UTC; writtenOn its
     day. Doors: HAS_MESSAGE/HAS_NOTE from a deal, HAS_NOTE from a company or contact, and
     HAS_MESSAGE/HAS_NOTE from OdooBook for the whole book (pick a side with `n.model`). Filters on
     model, res_id, message_type, author and the dates are applied by Odoo, newest first.
@@ -395,7 +352,8 @@
     date: { format: "ISO 8601 timestamp, UTC (yyyy-MM-ddTHH:mm:ssZ)", description: "SYSTEM clock: when it was posted. A back-dated import carries the date it was written." }
     writtenOn: { format: yyyy-MM-dd, description: "The UTC day it was posted (the vocabulary's AccountNote.writtenOn)." }
     subject: "Subject, when the message was an email."
-    message_type: "'comment' (an internal note or a logged message) or 'email'; through HAS_ANY_MESSAGE also 'notification' and Odoo's other system kinds."
+    message_type: "Odoo's kind: 'comment' (an internal note or a logged message), 'email', 'notification' (a tracking entry) and its other system kinds. Filtered by Odoo."
+    writtenBy: "'person' for Odoo's comment and email kinds, 'system' for everything Odoo logged itself. `n.writtenBy = 'person'` is applied by Odoo."
     res_id: "The id of the record it was written on — in the model `model` names."
     author_id: "The author's partner id (bare). Their NAME is `authorName`."
     authorName: "Who wrote it, by name."
@@ -417,7 +375,7 @@
     # joins `n.res_id` to the customer or lead sweep graph-side, which costs nothing.
     - { anchorLabel: OdooBook, relationship: HAS_MESSAGE, keyField: scope,
         recordKeyField: scopeKey, producer: messagesAll, maxFanoutTotal: 50000,
-        description: "Every comment and incoming email in the book's chatter, on companies, contacts and deals alike, newest first; system notifications LEFT OUT — the door for notes questions asked across accounts rather than about one." }
+        description: "Every chatter entry on companies, contacts and deals alike, newest first, what Odoo logged itself too (`n.writtenBy = 'person'` for what people wrote) — the door for notes questions asked across accounts rather than about one." }
     # implicitDoor: a bare `MATCH (n:AccountNote)` takes this door. HAS_MESSAGE is the same sweep,
     # and two doors onto one population would otherwise leave the engine refusing to pick.
     - { anchorLabel: OdooBook, relationship: HAS_NOTE, keyField: scope,
@@ -425,19 +383,16 @@
         description: "The same sweep, by the business vocabulary's name for it." }
     - { anchorLabel: OdooLead, relationship: HAS_MESSAGE, keyField: id, recordKeyField: leadKey,
         producer: messagesByLead, materializedKeyField: leadKey,
-        description: "The deal's comments and incoming emails, newest first. LEAVES OUT system notifications and mailings (HAS_ANY_MESSAGE has them). One call for any number of deals." }
-    - { anchorLabel: OdooLead, relationship: HAS_ANY_MESSAGE, keyField: id, recordKeyField: leadKey,
-        producer: messagesByLeadEvery,
-        description: "The deal's whole thread, newest first, system notifications too. What people wrote is `n.message_type IN ['comment', 'email']`, which Odoo applies." }
+        description: "The deal's whole thread, newest first, what Odoo logged itself too: `n.writtenBy = 'person'` for what people wrote. One call for any number of deals." }
     - { anchorLabel: OdooLead, relationship: HAS_NOTE, keyField: id, recordKeyField: leadKey,
         producer: messagesByLead, materializedKeyField: leadKey,
-        description: "What was written on the deal (the same thread, by the vocabulary's name)." }
+        description: "The deal's thread by the vocabulary's name: every entry, so say `n.writtenBy = 'person'` for notes." }
     - { anchorLabel: OdooCustomer, relationship: HAS_NOTE, keyField: id, recordKeyField: res_id,
         producer: messagesByPartner, materializedKeyField: partnerKey,
-        description: "What was written on the company's own record (not on the people there, nor its deals)." }
+        description: "Every chatter entry on the company's own record (not on the people there, nor its deals); `n.writtenBy = 'person'` for notes." }
     - { anchorLabel: OdooContact, relationship: HAS_NOTE, keyField: id, recordKeyField: res_id,
         producer: messagesByPartner, materializedKeyField: partnerKey,
-        description: "What was written on a contact's record." }
+        description: "Every chatter entry on a contact's record; `n.writtenBy = 'person'` for notes." }
 
 # A calendar meeting. The preparation anchor: walk MEETING_WITH to the attendee partners and
 # from them to everything else the book knows — debt, deals, chatter, firmographics, news.

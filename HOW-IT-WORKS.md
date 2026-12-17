@@ -28,16 +28,13 @@ the engine injects join keys. Two shapes recur:
 into the domain's `IN` list — up to 200 a call — and every record carries the key it belongs to:
 
 ```yaml
-- name: unpaidInvoicesByPartner
+- name: invoicesByPartner
   operation: invoicesSearchRead
   keyType: int                 # Odoo domains are TYPED: partner_id in ["9"] matches NOTHING, silently
   keyArg: "domain.0.2"         # keys land in the IN list of the first domain clause
   args:
     domain:
-      - ["partner_id", "in", []]
-      - ["move_type", "=", "out_invoice"]
-      - ["state", "=", "posted"]
-      - ["payment_state", "in", ["not_paid", "partial"]]
+      - ["partner_id", "in", []]     # nothing else is fixed here: which invoices is the query's to say
     fields: [name, partner_id, amount_total, amount_residual, invoice_date_due, currency_id, ...]
   compute:
     partnerKey: "r.partner_id[0]"   # the record says whose it is; no echo, so the call is batched
@@ -132,10 +129,11 @@ ask rather than regenerated per question. Every view returns ids beside display 
 (`customerId`, `leadId`, `invoiceId`) — dedupe and record-linking both key on ids, never on
 names, because names duplicate and figures merged by name once inflated a demo total.
 
-The signature cross-system query, verbatim from `OdooDebtorOwnership`:
+The signature cross-system query, in outline (`OdooDebtorOwnership` picks its debtors first):
 
 ```cypher
-MATCH (b:OdooBook)-[:HAS_CUSTOMER]->(c:OdooCustomer)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
+MATCH (b:OdooBook)-[:HAS_ANY_PARTNER]->(c:OdooCustomer)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
 WITH c, sum(i.amount_residual) AS totalOwed
 MATCH (c)-[:HAS_DIFFBOT_ORG]->(d:DiffbotOrganization)
 WHERE d.ultimateParentName IS NOT NULL AND d.ultimateParentName <> d.name

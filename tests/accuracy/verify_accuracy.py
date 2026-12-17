@@ -395,6 +395,26 @@ def without_model(cypher, args):
     return cypher
 
 
+def chatter_door():
+    """A deal's thread through HAS_MESSAGE, for the 25 deals written on most recently: every entry Odoo holds, and of
+    those the comments and emails as writtenBy 'person'. The views that mean conversation filter on it."""
+    recent = post(f"{ODOO}/json/2/mail.message/search_read", {"domain": [["model", "=", "crm.lead"]], "fields": ["res_id"], "order": "id desc", "limit": 200}, "Bearer " + os.environ["ODOO_KEY"])
+    ids = sorted({m["res_id"] for m in recent})[:25]
+    if not ids:
+        return None
+    held = odoo("mail.message", ["res_id", "message_type"], False, [["model", "=", "crm.lead"], ["res_id", "in", ids]])
+    want = collections.Counter((str(m["res_id"]), "person" if m["message_type"] in ("comment", "email") else "system") for m in held)
+    listed = ", ".join(f"'{i}'" for i in ids)
+    d = post(APPLIANCE + "/api/v1/admin/kg/execute", {"cypher": f"MATCH (b:OdooBook {{scope: 'all'}})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id IN [{listed}] "
+             "MATCH (l)-[:HAS_MESSAGE]->(n:OdooMessage) RETURN l.id AS deal, n.writtenBy AS writtenBy, size(collect(n.id)) AS entries"}, AUTH)
+    got = collections.Counter({(str(r["deal"]), r["writtenBy"]): r["entries"] for r in d.get("rows") or []})
+    if d.get("error") or got != want:
+        return f"{sum(want.values())} entries on {len(ids)} deals in Odoo ({sum(n for (_, by), n in want.items() if by == 'system')} its own), {sum(got.values())} reached; {str(d.get('error') or dict((want - got) + (got - want)))[:300]}"
+    if not any(by == "system" for _, by in want):
+        return "no entry of Odoo's own on these deals: the check proves nothing on this book"
+    return None
+
+
 def ask(view, args):
     spec = SPECS[view]
     if re.search(r"\b(synthesize|classify)\(", spec["cypher"]):
@@ -441,7 +461,6 @@ def difference(want, got):
 # ── Filters no caller can see ──────────────────────────────────────────────────────────────────────────────
 # A fixed filter is allowed only where the label or relationship the Cypher already writes says it.
 LABEL_SAYS = {("messagesByLead", "model"): "(OdooLead)-[message]: the edge says it is a deal's message",
-              ("messagesByLeadEvery", "model"): "(OdooLead)-[message]: the edge says it is a deal's message",
               ("subsidiariesByParent", "is_company"): "HAS_SUBSIDIARY: a subsidiary is a company"}
 HIDES_ARCHIVED = {"leadsSearchRead", "partnersSearchRead", "calendarSearchRead"}
 PRODUCERS = {p["name"]: p for p in yaml.safe_load(open(os.path.join(REALM, "producers", "odoo.yml")))}
@@ -464,7 +483,7 @@ def fixed_filters(producer):
 
 
 def labels_of(cypher):
-    """Which type each variable is, so HAS_UNPAID_INVOICE from the book and from a customer are told apart."""
+    """Which type each variable is, so HAS_ANY_INVOICE from the book and from a customer are told apart."""
     return dict(re.findall(r"\((\w+):(\w+)", cypher))
 
 
@@ -537,6 +556,10 @@ def main():
               + ", ".join(f"{n} {k}" for k, n in counts.items()))
         for r in red:
             print("         " + r)
+    if not only:
+        why = chatter_door()
+        bad += bool(why)
+        print(f"  {'FAIL' if why else 'ok  '} the chatter door: every entry is reached, and writtenBy tells a person's from Odoo's own" + (f"\n         ROWS   {why}" if why else ""))
     if "--json" in sys.argv:
         json.dump(results, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)
     print(f"{len(results) - sum(bool(r['red']) for r in results.values())} of {len(results)} views say what they cover and cover what they say")

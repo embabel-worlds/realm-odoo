@@ -11,7 +11,7 @@
 - name: OdooMeetingBriefing
   description: >-
     A briefing for each upcoming meeting: debt, deals, chatter and news. Leaves out past and
-    archived meetings; upcoming is from today, by the appliance's clock (times are UTC). One row per
+    archived meetings, and chatter Odoo logged itself; upcoming is from today, by the appliance's clock (times are UTC). One row per
     meeting and attendee, our own people among them; a meeting with no guests has the customer
     empty. Debt and open deals are those on the attendee's own record, not their employer's; credit
     notes are not deducted. Owed in several currencies: owed is empty and owedByCurrency has each.
@@ -42,7 +42,7 @@
          collect(CASE WHEN owedIn IS NOT NULL THEN {currency: owedIn, owed: amount, invoices: invoices} END) AS owedBy
     OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead)
     WHERE l.type = 'opportunity' AND l.won_status = 'pending' AND l.active = true
-    OPTIONAL MATCH (l)-[:HAS_ANY_MESSAGE]->(msg:OdooMessage) WHERE msg.message_type IN ['comment', 'email']
+    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage) WHERE msg.writtenBy = 'person'
     WITH m, c, unpaid, owedBy, l, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
     WITH m, c, unpaid, owedBy, l, collect(msg.body) AS bodies
     WITH m, c, unpaid, owedBy,
@@ -82,8 +82,8 @@
     How our open deals feel: each one triaged and its chatter read for sentiment. Leaves out won,
     lost and archived deals, unqualified leads, and every deal below the top `limit` by expected
     revenue, since each is a model call: triage picks among those only. Labels are strategic,
-    standard or at_risk; sentiment is from the newest six notes and emails, and empty when nobody
-    has written. A deal with no customer has the customer empty. E.g. "how do our biggest
+    standard or at_risk; sentiment is from the newest six notes and emails people wrote (what Odoo logged itself, such as
+    a stage change, is left out), and empty when nobody has written. A deal with no customer has the customer empty. E.g. "how do our biggest
     opportunities feel?", "triage the pipeline", "which big deals are at risk or in trouble?"
     (triage at_risk).
   synonyms: [opportunity, company, account, client]
@@ -115,7 +115,7 @@
     WHERE l.type = 'opportunity' AND l.won_status = 'pending' AND l.active = true
     WITH l ORDER BY l.expected_revenue DESC, toInteger(l.id) DESC LIMIT $limit
     OPTIONAL MATCH (l)-[:LEAD_OF]->(c:OdooCustomer)
-    OPTIONAL MATCH (l)-[:HAS_ANY_MESSAGE]->(msg:OdooMessage) WHERE msg.message_type IN ['comment', 'email']
+    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage) WHERE msg.writtenBy = 'person'
     WITH l, c, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
     WITH l, c, collect(msg.body) AS bodies
     OPTIONAL MATCH (c)-[:HAS_DIFFBOT_ORG]->(d:DiffbotOrganization)

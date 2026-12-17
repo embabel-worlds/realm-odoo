@@ -20,8 +20,8 @@ its Odoo record, and ships the tests that prove the numbers.
 
 ## What's inside
 
-- `types/` — `OdooLead`, `OdooCustomer`, `OdooInvoice`, `OdooOrder`, plus two DOORS:
-  `OdooStagePipeline` (pinned by stage name) and `OdooBook` (identity default `all`, so an
+- `types/` — `OdooLead`, `OdooCustomer`, `OdooInvoice`, `OdooOrder`, plus one DOOR:
+  `OdooBook` (identity default `all`, so an
   unpinned `MATCH (b:OdooBook)` self-pins — generators and humans write anchors bare).
   Every relation is declared from what the ORM itself states; nothing is guessed.
 - `producers/` — `search_read` through JSON-2, reading only the fields the types use. Every

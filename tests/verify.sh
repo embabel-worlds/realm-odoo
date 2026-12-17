@@ -418,7 +418,7 @@ UNPAID = [["move_type", "=", "out_invoice"], ["state", "=", "posted"], ["payment
 inv = ask_odoo("account.move", "search_read", {"domain": UNPAID, "fields": ["partner_id", "amount_residual"], "load": ""})
 
 # THE BOOK. How many unpaid invoices, and how much is owed on them.
-book = "MATCH (b:OdooBook {scope: 'all'})-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)"
+book = "MATCH (b:OdooBook {scope: 'all'})-[:HAS_ANY_INVOICE]->(i:OdooInvoice) WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.payment_state IN ['not_paid', 'partial']"
 pushed = kg(f"{book} RETURN count(i) AS n, sum(i.amount_residual) AS owed")
 folded = kg(f"{book} RETURN count(i) AS n, sum(i.amount_residual) AS owed, min(i.name) AS first")
 p, f = (pushed.get("rows") or [{}])[0], (folded.get("rows") or [{}])[0]
@@ -440,7 +440,7 @@ if not top:
     print("  skip per-customer: Odoo holds no unpaid invoices")
 else:
     ids = ", ".join(f"'{i}'" for i in top)
-    q = f"MATCH (b:OdooBook {{scope: 'all'}})-[:HAS_CUSTOMER]->(c:OdooCustomer) WHERE c.id IN [{ids}] MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)"
+    q = f"MATCH (b:OdooBook {{scope: 'all'}})-[:HAS_CUSTOMER]->(c:OdooCustomer) WHERE c.id IN [{ids}] MATCH (c)-[:HAS_ANY_INVOICE]->(i:OdooInvoice) WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.payment_state IN ['not_paid', 'partial']"
     pushed = kg(f"{q} RETURN c.id AS id, count(i) AS n, sum(i.amount_residual) AS owed ORDER BY id")
     folded = kg(f"{q} RETURN c.id AS id, count(i) AS n, sum(i.amount_residual) AS owed, min(i.name) AS first ORDER BY id")
     got = {str(r["id"]): (r["n"], money(r["owed"])) for r in pushed.get("rows") or []}
@@ -465,11 +465,11 @@ check("deal count and revenue = the same folded from the records",
 check("deal count is one call per measure", pushed.get("apiCalls") == 2, str(pushed.get("apiCallLog")))
 calls("pushed", pushed); calls("from records", folded)
 
-# THE NARROW DOOR, HAS_OPEN_LEAD (active, under 100%), as numbers: how many and how much is ONE read_group.
+# A FILTER WRITTEN IN THE QUERY (active, under 100%), as numbers: how many and how much is ONE read_group.
 OPEN = [["active", "=", True], ["probability", "<", 100]]
 open_leads = ask_odoo("crm.lead", "search_read", {"domain": OPEN, "fields": ["expected_revenue"], "load": ""})
 # Asked fresh, so the call is measured even while an earlier read's numbers are still held.
-pipeline = "MATCH (b:OdooBook {scope: 'all'})-[:HAS_OPEN_LEAD {ai: {fresh: true}}]->(l:OdooLead)"
+pipeline = "MATCH (b:OdooBook {scope: 'all'})-[:HAS_ANY_LEAD {ai: {fresh: true}}]->(l:OdooLead) WHERE l.active = true AND l.probabilityPercent < 100"
 pushed = kg(f"{pipeline} RETURN count(l) AS n, sum(l.expected_revenue) AS revenue")
 folded = kg(f"{pipeline} RETURN count(l) AS n, sum(l.expected_revenue) AS revenue, min(l.name) AS first")
 p, f = (pushed.get("rows") or [{}])[0], (folded.get("rows") or [{}])[0]
@@ -585,22 +585,22 @@ check(f"customers named with a literal '%' = {want}, not every customer", (wild.
 # A DATE BOUND IN ANY ISO-8601 SPELLING reaches Odoo in Odoo's own: '2000-01-01T00:00:00Z' was sent
 # as written, Odoo answered HTTP 500 ("expecting only datetimes with no timezone") and the count was
 # 0 beside a PRODUCER_ERROR. Every spelling must push, answer Odoo's own count, and agree.
-# The pipeline door's own domain (leadsOpenAll).
+# The same filter, written in each query.
 OPEN_LEADS = [["active", "=", True], ["probability", "<", 100]]
 for since in ("2026-01-01", "2026-01-01T00:00:00Z", "2026-01-01T00:00:00+00:00", "2026-01-01 00:00:00"):
-    d = kg(f"MATCH (b:OdooBook)-[:HAS_OPEN_LEAD]->(l:OdooLead) WHERE l.create_date >= '{since}' RETURN count(l) AS n")
+    d = kg(f"MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.active = true AND l.probabilityPercent < 100 AND l.create_date >= '{since}' RETURN count(l) AS n")
     n = (d.get("rows") or [{}])[0].get("n")
     if since == "2026-01-01":
         want = ask_odoo("crm.lead", "search_count", {"domain": OPEN_LEADS + [["create_date", ">=", "2026-01-01 00:00:00"]]})
     check(f"open deals created on or after '{since}' = {want}", n == want and not d.get("error"), f"{n} {str(d.get('error'))[:200]}")
     check(f"  ...the bound was sent to Odoo, not filtered in the graph",
           "PUSHDOWN_VALUE_UNMATCHED" not in str(d.get("warnings")) and "FILTERED_IN_GRAPH" not in str(d.get("warnings")), str(d.get("warnings"))[:300])
-d = kg("MATCH (b:OdooBook)-[:HAS_OPEN_LEAD]->(l:OdooLead) WHERE l.create_date >= '2000-01-01T00:00:00Z' RETURN count(l) AS n")
+d = kg("MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.active = true AND l.probabilityPercent < 100 AND l.create_date >= '2000-01-01T00:00:00Z' RETURN count(l) AS n")
 want = ask_odoo("crm.lead", "search_count", {"domain": OPEN_LEADS + [["create_date", ">=", "2000-01-01 00:00:00"]]})
 check(f"open deals created since 2000, spelled with a zone, = {want}", (d.get("rows") or [{}])[0].get("n") == want and not d.get("error"),
       f"{d.get('rows')} {str(d.get('error'))[:200]}")
 # Every other system-clock field is ISO-8601 too, so the engine's date functions read it.
-d = kg("MATCH (b:OdooBook)-[:HAS_OPEN_LEAD]->(l:OdooLead) WHERE l.date_last_stage_update IS NOT NULL "
+d = kg("MATCH (b:OdooBook)-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.active = true AND l.probabilityPercent < 100 AND l.date_last_stage_update IS NOT NULL "
        "RETURN count(l) AS n, min(toString(date(datetime(l.date_last_stage_update)))) AS first")
 want = ask_odoo("crm.lead", "search_read", {"domain": OPEN_LEADS + [["date_last_stage_update", "!=", False]], "fields": ["date_last_stage_update"],
                                             "order": "date_last_stage_update asc", "limit": 1, "load": ""})
@@ -608,7 +608,7 @@ r = (d.get("rows") or [{}])[0]
 check("date(datetime(date_last_stage_update)) reads every open deal's stage day",
       not d.get("error") and want and r.get("first") == want[0]["date_last_stage_update"][:10], f"{r} vs {want[:1]} {str(d.get('error'))[:200]}")
 # A business date: invoice_date_due is a DATE column, so a 'T…Z' bound must not reach Odoo as written either.
-d = kg("MATCH (b:OdooBook)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice) WHERE i.invoice_date_due >= '2000-01-01T00:00:00Z' RETURN count(i) AS n")
+d = kg("MATCH (b:OdooBook)-[:HAS_ANY_INVOICE]->(i:OdooInvoice) WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.payment_state IN ['not_paid', 'partial'] AND i.invoice_date_due >= '2000-01-01T00:00:00Z' RETURN count(i) AS n")
 want = ask_odoo("account.move", "search_count", {"domain": UNPAID + [["invoice_date_due", ">=", "2000-01-01"]]})
 check(f"unpaid invoices due since 2000, spelled with a zone, = {want}, and no error", (d.get("rows") or [{}])[0].get("n") == want and not d.get("error"),
       f"{d.get('rows')} {str(d.get('error'))[:200]}")
