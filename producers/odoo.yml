@@ -109,6 +109,9 @@
     # prolific partner fills the response and starves the rest of the chunk, so those page.
   maxKeysPerCall: 200
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -128,6 +131,8 @@
     commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
@@ -344,11 +349,15 @@
   args:
     domain:
       - ["customer_rank", ">", 0]
+      - ["active", "in", [true, false]]
     # website rides along for the Diffbot bridge — see customersById.
     fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -372,6 +381,9 @@
   #
   # A single company by name or id is therefore ONE call, whatever the size of the book.
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -410,6 +422,7 @@
       args:
         domain:
           - ["customer_rank", ">", 0]
+          - ["active", "in", [true, false]]
       valueField: "$"
       keyField: scopeKey
   cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
@@ -730,7 +743,8 @@
   keyArg: "context.scope"
   echoKeyAs: scopeKey
   args:
-    domain: []
+    domain:
+      - ["active", "in", [true, false]]
     # partner_ids is the attendee list — a many2many, so it arrives as an id LIST even
     # under load:"" — which is exactly what the per-element MEETING_WITH join wants.
     fields: [name, start, stop, allday, location, description, partner_ids, user_id, active]
@@ -738,6 +752,9 @@
     order: "start asc, id asc"
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     start: "CASE r.start WHEN false THEN null ELSE replace(r.start, ' ', 'T') + 'Z' END"
     stop: "CASE r.stop WHEN false THEN null ELSE replace(r.stop, ' ', 'T') + 'Z' END"
     location: "CASE r.location WHEN false THEN null ELSE r.location END"
@@ -748,6 +765,9 @@
     startsOn: "CASE r.start WHEN false THEN null ELSE substring(r.start, 0, 10) END"
     sourceUrl: "'http://localhost:8069/odoo/calendar.event/' + toString(r.id)"
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -788,6 +808,9 @@
     order: "start asc, id asc"
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     start: "CASE r.start WHEN false THEN null ELSE replace(r.start, ' ', 'T') + 'Z' END"
     stop: "CASE r.stop WHEN false THEN null ELSE replace(r.stop, ' ', 'T') + 'Z' END"
     location: "CASE r.location WHEN false THEN null ELSE r.location END"
@@ -798,6 +821,8 @@
     startsOn: "CASE r.start WHEN false THEN null ELSE substring(r.start, 0, 10) END"
     sourceUrl: "'http://localhost:8069/odoo/calendar.event/' + toString(r.id)"
   pushdown:
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
@@ -829,12 +854,16 @@
   keyArg: "context.scope"
   echoKeyAs: scopeKey
   args:
-    domain: []
-    fields: [res_model, res_id, res_name, summary, date_deadline, user_id, activity_type_id]
+    domain:
+      - ["active", "in", [true, false]]
+    fields: [res_model, res_id, res_name, summary, date_deadline, user_id, activity_type_id, active]
     # No `load: ""`: the assignee's and the activity type's NAMES come only inside their pairs.
     order: "date_deadline asc, id asc"
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     activity_type_id: "CASE r.activity_type_id WHEN false THEN null ELSE r.activity_type_id[0] END"   # bare: the raw pair cannot be stored
     res_model: "CASE r.res_model WHEN false THEN null ELSE r.res_model END"
     res_name: "CASE r.res_name WHEN false THEN null ELSE r.res_name END"
@@ -849,6 +878,9 @@
     partnerId: "CASE r.res_model WHEN 'res.partner' THEN r.res_id ELSE null END"
     sourceUrl: "CASE r.res_model WHEN false THEN null ELSE 'http://localhost:8069/odoo/' + r.res_model + '/' + toString(r.res_id) END"
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: res_model, op: EQUALS, argPath: "domain.-", clause: ["res_model", "=", "{value}"] }
@@ -883,10 +915,14 @@
   args:
     domain:
       - ["is_company", "=", true]
+      - ["active", "in", [true, false]]
     fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -906,6 +942,9 @@
   # Same door, same fields as customersAll — so the same rules, for the same reasons. This is
   # the door a single company is read through: `c.name = 'Qantas'` is one call.
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -941,6 +980,7 @@
       args:
         domain:
           - ["is_company", "=", true]
+          - ["active", "in", [true, false]]
       valueField: "$"
       keyField: scopeKey
   cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
@@ -968,10 +1008,14 @@
       - ["website", "ilike", "{keys}"]
       # Companies only: a contact inherits nothing here, but one may carry the same website.
       - ["is_company", "=", true]
+      - ["active", "in", [true, false]]
     fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -989,6 +1033,9 @@
     commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1181,10 +1228,14 @@
       # came back as a contact of its parent — a company filed as a person. Subsidiaries have
       # their own door, subsidiariesByParent.
       - ["is_company", "=", false]
-    fields: [name, email, function, phone, parent_id]
+      - ["active", "in", [true, false]]
+    fields: [name, email, function, phone, parent_id, active]
     load: ""
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     # The vocabulary's AccountContact keys a person by email, LOWER CASE — that is how a contact
     # is recognised as the requester of a support case. Odoo keeps the address as typed.
     email: "CASE r.email WHEN false THEN null ELSE toLower(r.email) END"
@@ -1196,6 +1247,9 @@
   # email is lower-cased above, so equality is asked of Odoo without case (`=ilike`), which reads
   # `%` and `_` as wildcards — an address holding either stays a graph-side filter.
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1227,10 +1281,14 @@
     domain:
       - ["is_company", "=", false]
       - ["parent_id", "!=", false]
-    fields: [name, email, function, phone, parent_id]
+      - ["active", "in", [true, false]]
+    fields: [name, email, function, phone, parent_id, active]
     load: ""
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE toLower(r.email) END"
     function: "CASE r.function WHEN false THEN null ELSE r.function END"
     jobTitle: "CASE r.function WHEN false THEN null ELSE r.function END"
@@ -1240,6 +1298,9 @@
   # contactsByCompany's rules, and parent_id beside them, so a question about some companies' people
   # asked through the book still asks Odoo for those companies alone.
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: parent_id, op: EQUALS, argPath: "domain.-", clause: ["parent_id", "=", "{value}"] }
@@ -1287,6 +1348,9 @@
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -1306,6 +1370,8 @@
   # The filters a question about a group writes — which subsidiary, by name, domain, country or
   # owner — so Odoo narrows the family instead of the graph reading all of it.
   pushdown:
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
@@ -1412,11 +1478,15 @@
   echoKeyAs: scopeKey
   args:
     # No domain at all: the whole partner table, companies and people together.
-    domain: []
+    domain:
+      - ["active", "in", [true, false]]
     fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -1434,6 +1504,9 @@
     commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1467,7 +1540,8 @@
     - measure: count
       operation: partnersSearchCount
       args:
-        domain: []
+        domain:
+          - ["active", "in", [true, false]]
       valueField: "$"
       keyField: scopeKey
   cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
@@ -1487,6 +1561,9 @@
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -1504,6 +1581,8 @@
     commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
@@ -1559,6 +1638,9 @@
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
+    # The vocabulary's word for a record Odoo has put away (active = false). Odoo hides those unless asked: the
+    # request asks for both, and a query says which it means.
+    archived: "CASE WHEN r.active = false THEN true ELSE false END"
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
     city: "CASE r.city WHEN false THEN null ELSE r.city END"
@@ -1576,6 +1658,8 @@
     commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", false], valuePattern: '^(true)$' }
+    - { property: archived, op: EQUALS, argPath: "domain.-", clause: ["active", "=", true], valuePattern: '^(false)$' }
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }

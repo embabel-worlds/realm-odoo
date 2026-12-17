@@ -415,6 +415,26 @@ def chatter_door():
     return None
 
 
+DOORS = (("HAS_COMPANY", "OdooCustomer", "res.partner", [["is_company", "=", True]]), ("HAS_PARTNER", "OdooCustomer", "res.partner", []),
+         ("HAS_CUSTOMER", "OdooCustomer", "res.partner", [["customer_rank", ">", 0]]), ("HAS_CONTACT", "OdooContact", "res.partner", [["is_company", "=", False], ["parent_id", "!=", False]]),
+         ("HAS_MEETING", "OdooMeeting", "calendar.event", []), ("HAS_ACTIVITY", "OdooActivity", "mail.activity", []))
+
+
+def archived_doors():
+    """Odoo hides an archived record unless asked. Every door asks, and `archived` says which: through each, how many are
+    archived and how many are not must be Odoo's own two counts."""
+    wrong, away = [], 0
+    for door, label, model, domain in DOORS:
+        for archived in (False, True):
+            want = post(f"{ODOO}/json/2/{model}/search_count", {"domain": domain + [["active", "=", not archived]]}, "Bearer " + os.environ["ODOO_KEY"])
+            d = post(APPLIANCE + "/api/v1/admin/kg/execute", {"cypher": f"MATCH (b:OdooBook {{scope: 'all'}})-[:{door}]->(x:{label}) WHERE x.archived = {str(archived).lower()} RETURN count(x) AS n"}, AUTH)
+            got = (d.get("rows") or [{}])[0].get("n")
+            away += want if archived else 0
+            if d.get("error") or got != want:
+                wrong.append(f"{door} archived={archived}: Odoo holds {want}, the door gives {got} {str(d.get('error') or '')[:120]}")
+    return "; ".join(wrong) or None, away
+
+
 def ask(view, args):
     spec = SPECS[view]
     if re.search(r"\b(synthesize|classify)\(", spec["cypher"]):
@@ -462,7 +482,7 @@ def difference(want, got):
 # A fixed filter is allowed only where the label or relationship the Cypher already writes says it.
 LABEL_SAYS = {("messagesByLead", "model"): "(OdooLead)-[message]: the edge says it is a deal's message",
               ("subsidiariesByParent", "is_company"): "HAS_SUBSIDIARY: a subsidiary is a company"}
-HIDES_ARCHIVED = {"leadsSearchRead", "partnersSearchRead", "calendarSearchRead"}
+HIDES_ARCHIVED = {"leadsSearchRead", "partnersSearchRead", "calendarSearchRead", "activitySearchRead"}
 PRODUCERS = {p["name"]: p for p in yaml.safe_load(open(os.path.join(REALM, "producers", "odoo.yml")))}
 JOINS = [(t["name"], j) for t in yaml.safe_load(open(os.path.join(REALM, "types", "odoo.yml"))) for j in t.get("virtualJoins", [])]
 
@@ -560,6 +580,10 @@ def main():
         why = chatter_door()
         bad += bool(why)
         print(f"  {'FAIL' if why else 'ok  '} the chatter door: every entry is reached, and writtenBy tells a person's from Odoo's own" + (f"\n         ROWS   {why}" if why else ""))
+    if not only:
+        why, away = archived_doors()
+        bad += bool(why)
+        print(f"  {'FAIL' if why else 'ok  '} archived records: six doors reach them and `archived` tells them apart ({away} archived across the doors)" + (f"\n         ROWS   {why}" if why else ""))
     if "--json" in sys.argv:
         json.dump(results, open(sys.argv[sys.argv.index("--json") + 1], "w"), indent=1)
     print(f"{len(results) - sum(bool(r['red']) for r in results.values())} of {len(results)} views say what they cover and cover what they say")

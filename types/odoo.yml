@@ -101,8 +101,8 @@
     (b:OdooBook)-[:HAS_COMPANY]->(c) WHERE c.name = $name (exact, case and all).
     Which door: HAS_CUSTOMER — partners we have sold to or invoiced (customer_rank > 0), companies
     and people alike; HAS_COMPANY — every company, prospects included (what a bare MATCH
-    (k:CrmAccount) takes); HAS_PARTNER — companies AND people. Those three leave ARCHIVED partners out;
-    HAS_ANY_PARTNER leaves nothing out (filter on active, is_company, relationship). Up the group: SUBSIDIARY_OF (one parent per hop, companies only); down: HAS_SUBSIDIARY.
+    (k:CrmAccount) takes); HAS_PARTNER — companies AND people. Every door reaches ARCHIVED partners too:
+    say `c.archived = false` for the ones Odoo still lists, which Odoo applies. HAS_ANY_PARTNER is HAS_PARTNER by another name. Up the group: SUBSIDIARY_OF (one parent per hop, companies only); down: HAS_SUBSIDIARY.
     commercialPartnerId is the company a person trades under (a company's own id on a company).
     `website` keys the business vocabulary's CustomerAccount. Filters on name, email, website,
     city, country, industry, ownerName, relationship 'customer', is_company and parent_id are
@@ -138,6 +138,7 @@
       description: "customer (sold to or invoiced: customer_rank > 0), prospect (not yet, not a supplier), or other (a supplier never sold to). Odoo applies 'customer'."
       metadata: { canonical: relationship }
     active: { type: boolean, description: "False once the partner is archived in Odoo, which hides it from Odoo's own lists; its deals and invoices remain. Odoo applies `c.active = true`." }
+    archived: { type: boolean, description: "True once the partner is archived in Odoo (the vocabulary's word; the opposite of active). Every door reaches archived partners, so write `c.archived = false` to leave them out; Odoo applies it." }
     sourceUrl: { description: "Opens this partner in Odoo.", metadata: { canonical: sourceUrl } }
     parent_id: "Odoo's parent_id (bare id), which means two things: on a company its parent company, on a person the company they work at. Null when unset."
     parentCompanyId: "The parent company's partner id — parent_id, but only on a company record; null on a person and on a company with no parent. What SUBSIDIARY_OF follows."
@@ -146,7 +147,7 @@
   virtualJoins:
     - { anchorLabel: OdooBook, relationship: HAS_CUSTOMER, keyField: scope,
         recordKeyField: scopeKey, producer: customersAll, maxFanoutTotal: 50000,
-        description: "Every partner we have sold to or invoiced (customer_rank > 0) — mostly companies, and any person invoiced directly. LEAVES OUT archived partners, and a debtor Odoo does not rank as a customer. How many is one search_count, filters and all." }
+        description: "Every partner we have sold to or invoiced (customer_rank > 0) — mostly companies, and any person invoiced directly, archived ones too (`c.archived = false` leaves them out). Not a debtor Odoo does not rank as a customer. How many is one search_count, filters and all." }
     # Prospects too. HAS_CUSTOMER is who has BOUGHT; an account-level question is as often about
     # a company sales is still courting, and it has to be an account before anything can be
     # said about it.
@@ -155,7 +156,7 @@
     # company as the CRM knows it", prospects included, which is this one.
     - { anchorLabel: OdooBook, relationship: HAS_COMPANY, keyField: scope,
         recordKeyField: scopeKey, producer: companiesAll, maxFanoutTotal: 50000, implicitDoor: true,
-        description: "Every company the CRM knows — customers and prospects alike, archived ones LEFT OUT (HAS_ANY_PARTNER has them). The door for ONE company: `WHERE c.name = $name` or `c.id = $id` is one call; how many is one search_count." }
+        description: "Every company the CRM knows — customers and prospects alike, ARCHIVED ONES TOO: `c.archived = false` for the ones Odoo still lists. The door for ONE company: `WHERE c.name = $name` or `c.id = $id` is one call; how many is one search_count." }
     # BOTH SIDES. HAS_CUSTOMER and HAS_COMPANY each reach companies only; this reaches the
     # PEOPLE too, which is what a question about notes needs — most chatter is written on a
     # contact, not on the company record. Split them afterwards on `is_company`, a boolean:
@@ -164,7 +165,7 @@
     # company.
     - { anchorLabel: OdooBook, relationship: HAS_PARTNER, keyField: scope,
         recordKeyField: scopeKey, producer: partnersAll, maxFanoutTotal: 50000,
-        description: "Every partner in the book — companies AND the people at them, archived ones LEFT OUT. The door for a question that must not stop at company records; how many is one search_count." }
+        description: "Every partner in the book — companies AND the people at them, ARCHIVED ONES TOO (`c.archived = false` leaves them out). The door for a question that must not stop at company records; how many is one search_count." }
     # Nothing left out, so nothing a caller is not told of: what the views read, with their filters in
     # the query.
     - { anchorLabel: OdooBook, relationship: HAS_ANY_PARTNER, keyField: scope,
@@ -205,7 +206,7 @@
     # the CRM". realm-account-health's billed-but-unknown rule said six where Odoo holds three.
     - { anchorLabel: CustomerAccount, relationship: TRACKED_AS, keyField: accountKey,
         recordKeyField: website, producer: customersByWebsite, ridesHub: true,
-        description: "Odoo's record of a customer account, matched on the company's website. Companies only, archived ones LEFT OUT." }
+        description: "Odoo's record of a customer account, matched on the company's website. Companies only, archived ones too: `k.archived = false` leaves them out." }
     # THE COMPANY HIERARCHY, the vocabulary's two edges between CrmAccounts. Up is one parent per
     # hop and keys on parentCompanyId, which only a company carries (see producers: THE COMPANY
     # HIERARCHY), so `-[:SUBSIDIARY_OF*1..4]->` walks to the top and never from a person to their
@@ -284,8 +285,8 @@
   description: >-
     The whole Odoo book, pinned by the LITERAL scope 'all' — write MATCH (b:OdooBook
     {scope:'all'}) (or bare: it defaults) and traverse. The door for questions about the SETS:
-    HAS_ANY_LEAD, HAS_ANY_PARTNER, HAS_ANY_INVOICE, HAS_ANY_MEETING, HAS_MESSAGE (nothing left out), and
-    HAS_CUSTOMER, HAS_COMPANY, HAS_PARTNER, HAS_MEETING, HAS_ACTIVITY (each leaves something out, and says what). It holds what
+    HAS_ANY_LEAD, HAS_PARTNER, HAS_ANY_INVOICE, HAS_MEETING, HAS_ACTIVITY, HAS_MESSAGE (nothing left out,
+    archived records included: say `archived = false`), and HAS_CUSTOMER, HAS_COMPANY, HAS_CONTACT (the record type their name says). It holds what
     the API key's user may see: a company of yours that user has no access to is not in it. It is not stored and does not need
     to exist.
   properties:
@@ -300,7 +301,7 @@
     false, filed under the company by parent_id) — the business vocabulary's AccountContact.
     email is lower-cased: that is how a contact is recognised as a support requester. Reached from a
     company by HAS_ACCOUNT_CONTACT; subsidiaries are never returned here (they are
-    HAS_SUBSIDIARY). Archived people are not reached.
+    HAS_SUBSIDIARY). Archived people are reached too: `ct.archived = false` leaves them out.
   properties:
     id: { identity: true, description: "Odoo partner id." }
     name: "Full name."
@@ -309,6 +310,7 @@
     jobTitle: "Job title (the vocabulary's name for `function`)."
     phone: "Phone number, as typed in Odoo (no normalised format)."
     parent_id: "The company's partner id."
+    archived: { type: boolean, description: "True once the person is archived in Odoo. `ct.archived = false` leaves them out; Odoo applies it." }
     sourceUrl: "Opens this person in Odoo."
     scopeKey: "Echo of the book scope this person was fetched under."
   virtualJoins:
@@ -318,7 +320,7 @@
     # contacts book below, matched on parent_id, instead of being refused.
     - { anchorLabel: OdooCustomer, relationship: HAS_ACCOUNT_CONTACT, keyField: id,
         recordKeyField: parent_id, producer: contactsByCompany, materializedKeyField: parent_id,
-        description: "The people Odoo files under this company — never its subsidiaries. One call for any number of companies." }
+        description: "The people Odoo files under this company — never its subsidiaries; archived people too (`ct.archived = false`). One call for any number of companies." }
     # THE CONTACTS BOOK: every person filed under a company, in one paged sweep. It is exactly the
     # set HAS_ACCOUNT_CONTACT can reach from any company (is_company false, parent_id set), so a
     # sweep matched on parent_id answers for every company at once.
@@ -326,7 +328,7 @@
     # door, and it is what HAS_ACCOUNT_CONTACT is answered from when its companies are too many.
     - { anchorLabel: OdooBook, relationship: HAS_CONTACT, keyField: scope,
         recordKeyField: scopeKey, producer: contactsAll, maxFanoutTotal: 50000, implicitDoor: true,
-        description: "Every person the CRM files under a company, whichever company; archived people, and people filed under none, LEFT OUT. The door for a question about contacts across the book." }
+        description: "Every person the CRM files under a company, whichever company, archived people too (`ct.archived = false`); not people filed under none (HAS_PARTNER has them). The door for a question about contacts across the book." }
 
 # A chatter message. Body arrives as HTML, as Odoo stores it — a consumer doing judgment
 # (sentiment, classification) should strip tags first, not ask the model to.
@@ -416,6 +418,7 @@
     stop: { format: "ISO 8601 timestamp, UTC (yyyy-MM-ddTHH:mm:ssZ)", description: "When the meeting ends, UTC." }
     startsOn: { format: yyyy-MM-dd, description: "The UTC day it starts." }
     active: { type: boolean, description: "False once the meeting is archived in Odoo. Odoo applies `m.active = true`." }
+    archived: { type: boolean, description: "True once the meeting is archived in Odoo (called off, or tidied away). `m.archived = false` leaves those out; Odoo applies it." }
     allday: "True for an all-day event, whose start and stop carry no meaningful time."
     location: "Location, when set."
     description: "Agenda / notes, when set (HTML)."
@@ -425,7 +428,7 @@
   virtualJoins:
     - { anchorLabel: OdooBook, relationship: HAS_MEETING, keyField: scope,
         recordKeyField: scopeKey, producer: meetingsAll, maxFanoutTotal: 50000,
-        description: "Every calendar meeting in the book, earliest first, archived ones LEFT OUT.", implicitDoor: true }
+        description: "Every calendar meeting in the book, earliest first, ARCHIVED ONES TOO: `m.archived = false` for the ones still on.", implicitDoor: true }
     - { anchorLabel: OdooBook, relationship: HAS_ANY_MEETING, keyField: scope,
         recordKeyField: scopeKey, producer: meetingsEvery, maxFanoutTotal: 50000,
         description: "Every calendar meeting, archived ones too; `m.active = true` is applied by Odoo." }
@@ -439,7 +442,7 @@
   description: >-
     One scheduled Odoo activity (mail.activity), identified by `id` — a call, an email, a
     to-do — due on a BUSINESS date, hanging on one record: res_model says which kind ('crm.lead', 'res.partner', …), res_id which
-    one. Done activities leave Odoo, so everything here is still to do; overdue is
+    one. A done activity is deleted or archived by Odoo, as its type says: still to do is `a.archived = false`; overdue is
     `a.date_deadline < '<today>'`. Reached by HAS_ACTIVITY from OdooBook, soonest first;
     FOLLOW_UP_ON reaches the partner when it hangs on one. Filters on res_model, res_id, owner and
     date_deadline are applied by Odoo.
@@ -458,8 +461,9 @@
     dueOn: { format: yyyy-MM-dd, description: "The day it is due (the vocabulary's name for date_deadline)." }
     user_id: "The assignee's Odoo user id. Their NAME is `ownerName`."
     ownerName: "Who on our side is to do it, by name."
+    archived: { type: boolean, description: "True once the activity is done and Odoo kept it. Still to do is `a.archived = false`, which Odoo applies." }
     sourceUrl: "Opens the record it hangs on, in Odoo."
   virtualJoins:
     - { anchorLabel: OdooBook, relationship: HAS_ACTIVITY, keyField: scope,
         recordKeyField: scopeKey, producer: activitiesAll, maxFanoutTotal: 50000,
-        description: "Every activity still to do in the book, soonest due first. Done (archived) ones LEFT OUT." }
+        description: "Every activity in the book, soonest due first, done ones Odoo kept (archived) too: still to do is `a.archived = false`." }
