@@ -239,6 +239,9 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    # The raw pair [id, name] is a list of two types, which no graph property holds: every query that hopped from a
+    # partner into another realm's records answered with a warning that a field was not stored. Kept bare, like parent_id.
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
@@ -541,6 +544,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   # Declaring these buys two different things, and the second is the one that is easy to miss:
   #
@@ -1421,6 +1425,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   # Same door, same fields as customersAll — so the same rules, for the same reasons. This is
   # the door a single company is read through: `c.name = 'Qantas'` is one call.
@@ -1502,6 +1507,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
@@ -1804,6 +1810,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   # The filters a question about a group writes — which subsidiary, by name, domain, country or
   # owner — so Odoo narrows the family instead of the graph reading all of it.
@@ -1922,6 +1929,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
@@ -1991,6 +1999,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
@@ -2062,6 +2071,7 @@
     sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
     parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercial_partner_id: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
     - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
