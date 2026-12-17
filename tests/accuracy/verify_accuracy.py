@@ -432,6 +432,14 @@ def archived_doors():
             away += want if archived else 0
             if d.get("error") or got != want:
                 wrong.append(f"{door} archived={archived}: Odoo holds {want}, the door gives {got} {str(d.get('error') or '')[:120]}")
+        # Asked with no word about archived, the door must still read them: a filter on `archived` is pushed to Odoo as
+        # an `active` clause, which shows archived records whatever the door asks, so only an unfiltered read shows a
+        # door that hides them.
+        want = post(f"{ODOO}/json/2/{model}/search_count", {"domain": domain + [["active", "=", False]]}, "Bearer " + os.environ["ODOO_KEY"])
+        d = post(APPLIANCE + "/api/v1/admin/kg/execute", {"cypher": f"MATCH (b:OdooBook {{scope: 'all'}})-[:{door}]->(x:{label}) RETURN sum(CASE WHEN x.archived = true THEN 1 ELSE 0 END) AS n"}, AUTH)
+        got = (d.get("rows") or [{}])[0].get("n")
+        if d.get("error") or got != want:
+            wrong.append(f"{door} unfiltered: Odoo holds {want} archived, the door reads {got} {str(d.get('error') or '')[:120]}")
     return "; ".join(wrong) or None, away
 
 
