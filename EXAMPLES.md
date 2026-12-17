@@ -52,12 +52,16 @@ here is reconciled against Odoo directly by `tests/verify.sh`; every question li
 ## The pipeline in totals
 
 > **How big is our open pipeline?**
-> → view `OdooOpenPipelineTotal` — how many open deals and their total expected revenue, one row;
-> with `minProbability: 60`, the same over 60%. Odoo totals it in one call.
+> → view `OdooOpenPipelineTotal` — how many open deals and their total expected revenue, one row
+> per currency; with `minProbability: 60`, the same over 60%.
 
 > **What is our pipeline by stage?**
 > → view `OdooPipelineByStage` — open deals, expected revenue and the probability-weighted total
-> per stage. `OdooPipelineBySalesperson` is the same per owner.
+> per stage, with the grand total on each row. `OdooPipelineBySalesperson` is the same per owner.
+
+> **And excluding lost deals?**
+> → the same view with `status: not_lost` — open, won and archived deals, each row saying which; `all`
+> adds the lost ones.
 
 > **What deals did we lose this quarter, and why?**
 > → view `OdooLosses` — each lost deal with its value and the reason Odoo recorded, the window

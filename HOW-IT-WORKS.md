@@ -62,7 +62,10 @@ case-blind `ilike`. A door that returns records in a declared order (`orderedBy`
 invoices largest first, the open pipeline biggest first) lets a top-N read only its first page.
 
 **Book doors** fetch whole sets — all customers, all open leads, all meetings — behind a
-single default anchor, so questions about the collection need no literal nobody could know.
+single default anchor, so questions about the collection need no literal nobody could know. The
+`HAS_ANY_…` doors fetch them with nothing left out, and the views read those: which records a view
+means is in its own `WHERE`, where the engine and the caller can see it. The producers' fixed arguments
+hold no choice a caller would want to know of.
 
 ## Layer 3 — types and virtual joins (`types/`)
 
@@ -163,13 +166,13 @@ piece: one Virtual Cypher query walks meeting → attendees → debt → open de
 firmographics → news, assembles a per-meeting fact text, and reduces it:
 
 ```cypher
-MATCH (b:OdooBook)-[:HAS_MEETING]->(m:OdooMeeting)-[:MEETING_WITH]->(c:OdooCustomer)
-WHERE m.start >= toString(date()) AND ($customer = '' OR c.name = $customer)
-OPTIONAL MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
-WITH b, m, c, count(DISTINCT i) AS unpaid, coalesce(sum(i.amount_residual),0) AS owed
-OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead) WHERE l.won_status = 'pending'
-OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage)
--- ... two more stages assemble deal facts, thread text, firmographics, gated news ...
+MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_MEETING]->(m:OdooMeeting)
+WHERE m.active = true AND m.start >= toString(date())
+OPTIONAL MATCH (m)-[:MEETING_WITH]->(c:OdooCustomer)
+WITH m, c WHERE $customer = '' OR c.name = $customer
+OPTIONAL MATCH (c)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
+-- ... more stages total the debt per currency, and assemble deal facts, thread text, firmographics, gated news ...
 RETURN m.id AS meetingId, m.name AS meeting, m.start AS starts,
        c.id AS customerId, c.name AS customer, owed, unpaid AS unpaidInvoices,
        synthesize(factText, 'a meeting briefing for the salesperson attending: ...') AS briefing

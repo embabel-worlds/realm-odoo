@@ -97,11 +97,6 @@
     domain:
       - ["stage_id.name", "in", []]
       - ["active", "=", true]
-      # Odoo spells "no partner" as FALSE, not null, and a false key in the batched
-      # LEAD_OF traversal arrives at Postgres as the string 'false' inside an integer
-      # IN-list — a 500. Until the engine drops falsy join keys, this door carries
-      # only partnered leads; the trade is stated here rather than discovered.
-      - ["partner_id", "!=", false]
     fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority]
     # No `load: ""`: a lead door is a PARTNER-DOOR shape (see the top of this file) — the
     # vocabulary wants the stage, salesperson and currency NAMES, which come only inside pairs.
@@ -136,6 +131,7 @@
     probability: "toFloat(r.probability) / 100.0"
     priorityLabel: "CASE r.priority WHEN '0' THEN 'low' WHEN '1' THEN 'medium' WHEN '2' THEN 'high' WHEN '3' THEN 'very_high' ELSE null END"
     closeOn: "CASE r.won_status WHEN 'pending' THEN (CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END) ELSE (CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END) END"
+    closedOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
   # Biggest first, and said so: a top-N by expected_revenue over this door is the first page.
   orderedBy: [{ property: expected_revenue, descending: true }]
   # An Odoo record id is digits on every model, so an id rule declares its pattern as the property's whole
@@ -143,6 +139,10 @@
   # sent, where Odoo answered it with an HTTP 500 (invalid input syntax for type integer) and the fetch fell
   # back to reading every record. A view's `c.name = $x OR c.id = $x` is then the name arm alone, one call.
   pushdown:
+    - { property: closedOn, op: GREATER_THAN, argPath: "domain.-", clause: ["date_closed", ">", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN, argPath: "domain.-", clause: ["date_closed", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -212,9 +212,12 @@
   args:
     domain:
       - ["id", "in", []]
+      # An archived partner still owes money and still has deals; without this Odoo leaves it out, and a
+      # deal with an archived company reads as a deal with nobody.
+      - ["active", "in", [true, false]]
     # website rides along for the Diffbot bridge (types/diffbot.yml): a domain
     # identifies a company and a name does not, and website is Odoo's own field.
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     # NO paging and NO `limit`, and both are safe HERE for a reason worth writing down: this is a
     # lookup BY ID, so a chunk of `maxKeysPerCall` keys returns at most that many records, and a
@@ -238,6 +241,7 @@
     parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
     commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -372,6 +376,67 @@
       keyField: partnerKey
   cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
 
+# EVERY invoice and bill made out to a partner, any kind, state or payment: nothing left out. A query says
+# which it means with move_type, state and payment_state, and Odoo applies them.
+- name: invoicesByPartner
+  kind: api
+  # Odoo domain values are TYPED: partner_id in ["9"] matches nothing, silently.
+  keyType: int
+  operation: invoicesSearchRead
+  records: "$[*]"
+  keyArg: "domain.0.2"
+  args:
+    domain:
+      - ["partner_id", "in", []]
+    fields: [name, partner_id, amount_total, amount_residual, invoice_date, invoice_date_due, payment_state, currency_id, move_type, state]
+    # No `load: ""`: the currency's code comes only inside its pair (see the top of this file).
+    order: "amount_residual desc, id desc"
+    limit: 1000
+  compute:
+    partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
+    partnerKey: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
+    invoice_date: "CASE r.invoice_date WHEN false THEN null ELSE r.invoice_date END"
+    invoice_date_due: "CASE r.invoice_date_due WHEN false THEN null ELSE r.invoice_date_due END"
+    payment_state: "CASE r.payment_state WHEN false THEN null ELSE r.payment_state END"
+    currency_id: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[0] END"
+    currency: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[1] END"
+    sourceUrl: "'http://localhost:8069/odoo/account.move/' + toString(r.id)"
+  pushdown:
+    - { property: move_type, op: EQUALS, argPath: "domain.-", clause: ["move_type", "=", "{value}"] }
+    - { property: move_type, op: IN, argPath: "domain.-", clause: ["move_type", "in", "{values}"] }
+    - { property: state, op: EQUALS, argPath: "domain.-", clause: ["state", "=", "{value}"] }
+    - { property: state, op: IN, argPath: "domain.-", clause: ["state", "in", "{values}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
+    - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
+    - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
+    - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
+    - { property: partner_id, op: EQUALS, argPath: "domain.-", clause: ["partner_id", "=", "{value}"] }
+    - { property: partner_id, op: IN, argPath: "domain.-", clause: ["partner_id", "in", "{values}"] }
+    - { property: payment_state, op: EQUALS, argPath: "domain.-", clause: ["payment_state", "=", "{value}"] }
+    - { property: payment_state, op: IN, argPath: "domain.-", clause: ["payment_state", "in", "{values}"] }
+    - { property: currency, op: EQUALS, argPath: "domain.-", clause: ["currency_id.name", "=", "{value}"] }
+    - { property: amount_total, op: GREATER_THAN, argPath: "domain.-", clause: ["amount_total", ">", "{value}"] }
+    - { property: amount_total, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_total", ">=", "{value}"] }
+    - { property: amount_total, op: LESS_THAN, argPath: "domain.-", clause: ["amount_total", "<", "{value}"] }
+    - { property: amount_total, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_total", "<=", "{value}"] }
+    - { property: amount_residual, op: GREATER_THAN, argPath: "domain.-", clause: ["amount_residual", ">", "{value}"] }
+    - { property: amount_residual, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_residual", ">=", "{value}"] }
+    - { property: amount_residual, op: LESS_THAN, argPath: "domain.-", clause: ["amount_residual", "<", "{value}"] }
+    - { property: amount_residual, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_residual", "<=", "{value}"] }
+    - { property: invoice_date, op: GREATER_THAN, argPath: "domain.-", clause: ["invoice_date", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: LESS_THAN, argPath: "domain.-", clause: ["invoice_date", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date_due, op: GREATER_THAN, argPath: "domain.-", clause: ["invoice_date_due", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date_due", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: LESS_THAN, argPath: "domain.-", clause: ["invoice_date_due", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date_due", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+  # BATCHED AND TO-MANY: `limit` bounds the WHOLE response, not each key, so the chunk is paged
+  # out in full; Odoo pages by absolute offset.
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  maxKeysPerCall: 200
+  cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
+
 # A customer's sales orders, any state — the state field rides on the record so a query can
 # filter for quotations that stalled versus orders in flight. Batched for the same reason as
 # unpaidInvoicesByPartner.
@@ -458,7 +523,7 @@
     domain:
       - ["customer_rank", ">", 0]
     # website rides along for the Diffbot bridge — see customersById.
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
@@ -625,6 +690,71 @@
   paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
   cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
 
+# EVERY account.move in the book: customer invoices, credit notes, vendor bills and journal entries, in any
+# state. Nothing is left out here, so a query must say what it means; see invoicesByPartner.
+- name: invoicesAll
+  kind: api
+  operation: invoicesSearchRead
+  records: "$[*]"
+  keyArg: "context.scope"
+  echoKeyAs: scopeKey
+  args:
+    domain: []
+    fields: [name, partner_id, amount_total, amount_residual, invoice_date, invoice_date_due, payment_state, currency_id, move_type, state]
+    # No `load: ""`: the currency's code comes only inside its pair.
+    order: "amount_residual desc, id desc"
+    limit: 1000
+  compute:
+    partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
+    partnerKey: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
+    invoice_date: "CASE r.invoice_date WHEN false THEN null ELSE r.invoice_date END"
+    invoice_date_due: "CASE r.invoice_date_due WHEN false THEN null ELSE r.invoice_date_due END"
+    payment_state: "CASE r.payment_state WHEN false THEN null ELSE r.payment_state END"
+    currency_id: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[0] END"
+    currency: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[1] END"
+    sourceUrl: "'http://localhost:8069/odoo/account.move/' + toString(r.id)"
+    # An ungrouped read_group over nothing answers `false` for a sum, not 0. Only an aggregate row
+    # can carry it — an invoice always has its amounts — and as null the sum ignores it.
+    amount_residual: "CASE r.amount_residual WHEN false THEN null ELSE r.amount_residual END"
+    amount_total: "CASE r.amount_total WHEN false THEN null ELSE r.amount_total END"
+  # Largest debt first, and said so: "the 10 biggest outstanding invoices" is the first page.
+  orderedBy: [{ property: amount_residual, descending: true }]
+  # The money and due-date filters are the ones the receivables views actually write, and they
+  # were the most expensive to leave graph-side: "everything owing over X" read every unpaid
+  # invoice in the book to drop most of them afterwards.
+  pushdown:
+    - { property: move_type, op: EQUALS, argPath: "domain.-", clause: ["move_type", "=", "{value}"] }
+    - { property: move_type, op: IN, argPath: "domain.-", clause: ["move_type", "in", "{values}"] }
+    - { property: state, op: EQUALS, argPath: "domain.-", clause: ["state", "=", "{value}"] }
+    - { property: state, op: IN, argPath: "domain.-", clause: ["state", "in", "{values}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
+    - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
+    - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
+    - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
+    - { property: partner_id, op: EQUALS, argPath: "domain.-", clause: ["partner_id", "=", "{value}"] }
+    - { property: partner_id, op: IN, argPath: "domain.-", clause: ["partner_id", "in", "{values}"] }
+    - { property: payment_state, op: EQUALS, argPath: "domain.-", clause: ["payment_state", "=", "{value}"] }
+    - { property: payment_state, op: IN, argPath: "domain.-", clause: ["payment_state", "in", "{values}"] }
+    - { property: currency, op: EQUALS, argPath: "domain.-", clause: ["currency_id.name", "=", "{value}"] }
+    - { property: amount_total, op: GREATER_THAN, argPath: "domain.-", clause: ["amount_total", ">", "{value}"] }
+    - { property: amount_total, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_total", ">=", "{value}"] }
+    - { property: amount_total, op: LESS_THAN, argPath: "domain.-", clause: ["amount_total", "<", "{value}"] }
+    - { property: amount_total, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_total", "<=", "{value}"] }
+    - { property: amount_residual, op: GREATER_THAN, argPath: "domain.-", clause: ["amount_residual", ">", "{value}"] }
+    - { property: amount_residual, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_residual", ">=", "{value}"] }
+    - { property: amount_residual, op: LESS_THAN, argPath: "domain.-", clause: ["amount_residual", "<", "{value}"] }
+    - { property: amount_residual, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["amount_residual", "<=", "{value}"] }
+    - { property: invoice_date, op: GREATER_THAN, argPath: "domain.-", clause: ["invoice_date", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: LESS_THAN, argPath: "domain.-", clause: ["invoice_date", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: invoice_date_due, op: GREATER_THAN, argPath: "domain.-", clause: ["invoice_date_due", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date_due", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: LESS_THAN, argPath: "domain.-", clause: ["invoice_date_due", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+    - { property: invoice_date_due, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["invoice_date_due", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$', format: "yyyy-MM-dd" }
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
+
 - name: leadsOpenAll
   kind: api
   operation: leadsSearchRead
@@ -635,9 +765,6 @@
     domain:
       - ["active", "=", true]
       - ["probability", "<", 100]
-      # Partnerless leads excluded here for the same falsy-key reason as leadsByStage:
-      # their partner_id is FALSE, and false inside a downstream integer batch breaks it.
-      - ["partner_id", "!=", false]
     fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority]
     # No `load: ""`: a lead door is a PARTNER-DOOR shape (see the top of this file).
     order: "expected_revenue desc, id desc"
@@ -665,9 +792,14 @@
     probability: "toFloat(r.probability) / 100.0"
     priorityLabel: "CASE r.priority WHEN '0' THEN 'low' WHEN '1' THEN 'medium' WHEN '2' THEN 'high' WHEN '3' THEN 'very_high' ELSE null END"
     closeOn: "CASE r.won_status WHEN 'pending' THEN (CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END) ELSE (CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END) END"
+    closedOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
   # Biggest first: the triage view's top 50 and the pipeline view's top 100 are the first page.
   orderedBy: [{ property: expected_revenue, descending: true }]
   pushdown:
+    - { property: closedOn, op: GREATER_THAN, argPath: "domain.-", clause: ["date_closed", ">", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN, argPath: "domain.-", clause: ["date_closed", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -730,7 +862,6 @@
         domain:
           - ["active", "=", true]
           - ["probability", "<", 100]
-          - ["partner_id", "!=", false]
         fields: ["expected_revenue:sum"]
         groupby: []
       records: "$[*]"
@@ -743,7 +874,6 @@
         domain:
           - ["active", "=", true]
           - ["probability", "<", 100]
-          - ["partner_id", "!=", false]
         fields: ["expected_revenue:sum"]
         groupby: []
       records: "$[*]"
@@ -756,7 +886,6 @@
         domain:
           - ["active", "=", true]
           - ["probability", "<", 100]
-          - ["partner_id", "!=", false]
         fields: ["expected_revenue:sum"]
         groupby: []
       records: "$[*]"
@@ -781,14 +910,13 @@
   echoKeyAs: scopeKey
   args:
     domain:
-      - "|"
-      - ["active", "=", true]
-      - ["active", "=", false]
-      # Partnerless leads excluded for the same falsy-key reason as leadsByStage.
-      - ["partner_id", "!=", false]
-    fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority]
+      - ["active", "in", [true, false]]
+    fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority, lost_reason_id]
     # No `load: ""`: a lead door is a PARTNER-DOOR shape (see the top of this file).
+    # Biggest first, and said so: a top-N by expected_revenue is the first page.
+    order: "expected_revenue desc, id desc"
     limit: 1000
+  orderedBy: [{ property: expected_revenue, descending: true }]
   compute:
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     email_from: "CASE r.email_from WHEN false THEN null ELSE r.email_from END"
@@ -800,13 +928,15 @@
     date_deadline: "CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END"
     user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
     type: "CASE r.type WHEN false THEN null ELSE r.type END"
+    lostReason: "CASE r.lost_reason_id WHEN false THEN null ELSE r.lost_reason_id[1] END"
+    closedOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
     # The vocabulary's Opportunity — see leadsByStage.
     title: "r.name"
     stage: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[1] END"
     ownerName: "CASE r.user_id WHEN false THEN null ELSE r.user_id[1] END"
     currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[1] END"
     sourceUrl: "'http://localhost:8069/odoo/crm.lead/' + toString(r.id)"
-    status: "CASE r.won_status WHEN 'pending' THEN 'open' WHEN 'won' THEN 'won' WHEN 'lost' THEN 'lost' ELSE null END"
+    status: "CASE r.won_status WHEN 'pending' THEN (CASE toString(r.active) WHEN 'false' THEN 'archived' ELSE 'open' END) WHEN 'won' THEN 'won' WHEN 'lost' THEN 'lost' ELSE null END"
     # An ungrouped read_group over nothing answers `false` for a sum; as null the sum ignores it.
     expected_revenue: "CASE r.expected_revenue WHEN false THEN null ELSE r.expected_revenue END"
     amount: "toFloat(CASE r.expected_revenue WHEN false THEN null ELSE r.expected_revenue END)"
@@ -820,6 +950,10 @@
   paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
   # Every filter a deal question writes — status, stage, owner, window — narrows the read here.
   pushdown:
+    - { property: closedOn, op: GREATER_THAN, argPath: "domain.-", clause: ["date_closed", ">", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN, argPath: "domain.-", clause: ["date_closed", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -877,10 +1011,7 @@
       operation: leadsSearchCount
       args:
         domain:
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
-          - ["partner_id", "!=", false]
+          - ["active", "in", [true, false]]
       valueField: "$"
       keyField: scopeKey
     - measure: sum
@@ -888,10 +1019,7 @@
       operation: leadsReadGroup
       args:
         domain:
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
-          - ["partner_id", "!=", false]
+          - ["active", "in", [true, false]]
         fields: ["expected_revenue:sum"]
         groupby: []
       records: "$[*]"
@@ -902,10 +1030,7 @@
       operation: leadsReadGroup
       args:
         domain:
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
-          - ["partner_id", "!=", false]
+          - ["active", "in", [true, false]]
         fields: ["expected_revenue:sum"]
         groupby: []
       records: "$[*]"
@@ -933,8 +1058,6 @@
       - ["active", "=", true]
       - ["active", "=", false]
       - ["won_status", "in", ["won", "lost"]]
-      # Partnerless leads excluded for the same falsy-key reason as leadsByStage.
-      - ["partner_id", "!=", false]
     fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority, lost_reason_id]
     order: "date_closed desc, id desc"
     limit: 1000
@@ -962,8 +1085,13 @@
     probability: "toFloat(r.probability) / 100.0"
     priorityLabel: "CASE r.priority WHEN '0' THEN 'low' WHEN '1' THEN 'medium' WHEN '2' THEN 'high' WHEN '3' THEN 'very_high' ELSE null END"
     closeOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
+    closedOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
   orderedBy: [{ property: date_closed, descending: true }]
   pushdown:
+    - { property: closedOn, op: GREATER_THAN, argPath: "domain.-", clause: ["date_closed", ">", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN, argPath: "domain.-", clause: ["date_closed", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1074,6 +1202,53 @@
   maxKeysPerCall: 200
   cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
 
+# A deal's whole thread, system notifications ("Stage changed") too; message_type says which is which.
+- name: messagesByLeadEvery
+  kind: api
+  keyType: int
+  operation: messagesSearchRead
+  records: "$[*]"
+  keyArg: "domain.1.2"
+  args:
+    domain:
+      - ["model", "=", "crm.lead"]
+      - ["res_id", "in", []]
+    fields: [res_id, body, date, author_id, subject, message_type]
+    # No `load: ""`: author_id is this door's only many2one, and its pair is where the author's NAME is.
+    order: "date desc, id desc"
+    limit: 1000
+  compute:
+    leadKey: "r.res_id"
+    body: "CASE r.body WHEN false THEN null ELSE r.body END"
+    date: "CASE r.date WHEN false THEN null ELSE replace(r.date, ' ', 'T') + 'Z' END"
+    author_id: "CASE r.author_id WHEN false THEN null ELSE r.author_id[0] END"
+    authorName: "CASE r.author_id WHEN false THEN null ELSE r.author_id[1] END"
+    author: "CASE r.author_id WHEN false THEN null ELSE r.author_id[1] END"
+    subject: "CASE r.subject WHEN false THEN null ELSE r.subject END"
+    message_type: "CASE r.message_type WHEN false THEN null ELSE r.message_type END"
+    model: "'crm.lead'"
+    about: "'opportunity'"
+    # The vocabulary's AccountNote.writtenOn: the day, from Odoo's UTC timestamp.
+    writtenOn: "CASE r.date WHEN false THEN null ELSE substring(r.date, 0, 10) END"
+    sourceUrl: "'http://localhost:8069/odoo/crm.lead/' + toString(r.res_id)"
+  pushdown:
+    - { property: message_type, op: EQUALS, argPath: "domain.-", clause: ["message_type", "=", "{value}"] }
+    - { property: message_type, op: IN, argPath: "domain.-", clause: ["message_type", "in", "{values}"] }
+    - { property: author_id, op: EQUALS, argPath: "domain.-", clause: ["author_id", "=", "{value}"] }
+    - { property: author_id, op: IN, argPath: "domain.-", clause: ["author_id", "in", "{values}"] }
+    - { property: authorName, op: EQUALS, argPath: "domain.-", clause: ["author_id.name", "=", "{value}"] }
+    - { property: date, op: GREATER_THAN, argPath: "domain.-", clause: ["date", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: date, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: date, op: LESS_THAN, argPath: "domain.-", clause: ["date", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: date, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: writtenOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: writtenOn, op: LESS_THAN, argPath: "domain.-", clause: ["date", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: writtenOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+  # BATCHED AND TO-MANY — paged so a talkative deal cannot starve the others in its chunk.
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  maxKeysPerCall: 200
+  cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
+
 # ── The preparation surface: meetings and scheduled next-actions, behind the book door
 # like every other set. This is data Odoo shows one record at a time; the point of having
 # it here is composing it with everything else in one breath.
@@ -1088,7 +1263,7 @@
     domain: []
     # partner_ids is the attendee list — a many2many, so it arrives as an id LIST even
     # under load:"" — which is exactly what the per-element MEETING_WITH join wants.
-    fields: [name, start, stop, allday, location, description, partner_ids, user_id]
+    fields: [name, start, stop, allday, location, description, partner_ids, user_id, active]
     load: ""
     order: "start asc, id asc"
     limit: 1000
@@ -1103,6 +1278,54 @@
     startsOn: "CASE r.start WHEN false THEN null ELSE substring(r.start, 0, 10) END"
     sourceUrl: "'http://localhost:8069/odoo/calendar.event/' + toString(r.id)"
   pushdown:
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
+    - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
+    - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
+    - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci }
+    - { property: start, op: GREATER_THAN, argPath: "domain.-", clause: ["start", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: start, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["start", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: start, op: LESS_THAN, argPath: "domain.-", clause: ["start", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: start, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["start", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: stop, op: GREATER_THAN, argPath: "domain.-", clause: ["stop", ">", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: stop, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["stop", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: stop, op: LESS_THAN, argPath: "domain.-", clause: ["stop", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: stop, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["stop", "<=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}:\d{2})?)$', format: "yyyy-MM-dd HH:mm:ss" }
+    - { property: startsOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["start", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: startsOn, op: LESS_THAN, argPath: "domain.-", clause: ["start", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: startsOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["start", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+  # Paged like every other book door: unpaged, one call returned `limit` rows and a calendar
+  # longer than that read as a calendar that small.
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  cache: { kind: ttl, seconds: 300, negativeTtlSeconds: 300 }
+
+# The same calendar with ARCHIVED meetings in it, `active` saying which.
+- name: meetingsEvery
+  kind: api
+  operation: calendarSearchRead
+  records: "$[*]"
+  keyArg: "context.scope"
+  echoKeyAs: scopeKey
+  args:
+    domain:
+      - ["active", "in", [true, false]]
+    # partner_ids is the attendee list — a many2many, so it arrives as an id LIST even
+    # under load:"" — which is exactly what the per-element MEETING_WITH join wants.
+    fields: [name, start, stop, allday, location, description, partner_ids, user_id, active]
+    load: ""
+    order: "start asc, id asc"
+    limit: 1000
+  compute:
+    start: "CASE r.start WHEN false THEN null ELSE replace(r.start, ' ', 'T') + 'Z' END"
+    stop: "CASE r.stop WHEN false THEN null ELSE replace(r.stop, ' ', 'T') + 'Z' END"
+    location: "CASE r.location WHEN false THEN null ELSE r.location END"
+    description: "CASE r.description WHEN false THEN null ELSE r.description END"
+    user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id END"
+    # The vocabulary's Meeting.
+    title: "r.name"
+    startsOn: "CASE r.start WHEN false THEN null ELSE substring(r.start, 0, 10) END"
+    sourceUrl: "'http://localhost:8069/odoo/calendar.event/' + toString(r.id)"
+  pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1180,7 +1403,7 @@
   args:
     domain:
       - ["is_company", "=", true]
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
@@ -1261,9 +1484,9 @@
       - ["website", "ilike", "{keys}"]
       # Companies only: a contact inherits nothing here, but one may carry the same website.
       - ["is_company", "=", true]
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
-    limit: 20
+    limit: 1000
   compute:
     email: "CASE r.email WHEN false THEN null ELSE r.email END"
     phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
@@ -1308,6 +1531,7 @@
     - { property: parent_id, op: IN, argPath: "domain.-", clause: ["parent_id", "in", "{values}"] }
     - { property: relationship, op: EQUALS, argPath: "domain.-", clause: ["customer_rank", ">", 0], valuePattern: '^(customer)$' }
   # An account billing knows and the CRM does not is asked about on every query otherwise.
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
   cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
 
 # Every opportunity with a customer. The leading clause is the key; the OR after it asks for
@@ -1322,10 +1546,8 @@
   args:
     domain:
       - ["partner_id", "in", []]
-      - "|"
-      - ["active", "=", true]
-      - ["active", "=", false]
-    fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority]
+      - ["active", "in", [true, false]]
+    fields: [name, partner_id, expected_revenue, probability, email_from, stage_id, create_date, date_closed, date_last_stage_update, won_status, date_deadline, user_id, active, company_currency, type, priority, lost_reason_id]
     # No `load: ""`: a lead door is a PARTNER-DOOR shape (see the top of this file).
     limit: 1000
   compute:
@@ -1339,13 +1561,15 @@
     date_deadline: "CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END"
     user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
     type: "CASE r.type WHEN false THEN null ELSE r.type END"
+    lostReason: "CASE r.lost_reason_id WHEN false THEN null ELSE r.lost_reason_id[1] END"
+    closedOn: "CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END"
     # The vocabulary's Opportunity — see leadsByStage.
     title: "r.name"
     stage: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[1] END"
     ownerName: "CASE r.user_id WHEN false THEN null ELSE r.user_id[1] END"
     currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[1] END"
     sourceUrl: "'http://localhost:8069/odoo/crm.lead/' + toString(r.id)"
-    status: "CASE r.won_status WHEN 'pending' THEN 'open' WHEN 'won' THEN 'won' WHEN 'lost' THEN 'lost' ELSE null END"
+    status: "CASE r.won_status WHEN 'pending' THEN (CASE toString(r.active) WHEN 'false' THEN 'archived' ELSE 'open' END) WHEN 'won' THEN 'won' WHEN 'lost' THEN 'lost' ELSE null END"
     amount: "toFloat(r.expected_revenue)"
     probabilityPercent: "toFloat(r.probability)"
     probability: "toFloat(r.probability) / 100.0"
@@ -1353,6 +1577,10 @@
     closeOn: "CASE r.won_status WHEN 'pending' THEN (CASE r.date_deadline WHEN false THEN null ELSE r.date_deadline END) ELSE (CASE r.date_closed WHEN false THEN null ELSE substring(r.date_closed, 0, 10) END) END"
   # "Acme's open deals" asks Odoo for Acme's open deals, not for all of Acme's history.
   pushdown:
+    - { property: closedOn, op: GREATER_THAN, argPath: "domain.-", clause: ["date_closed", ">", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: GREATER_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", ">=", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN, argPath: "domain.-", clause: ["date_closed", "<", "{value}"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
+    - { property: closedOn, op: LESS_THAN_OR_EQUAL, argPath: "domain.-", clause: ["date_closed", "<=", "{value} 23:59:59"], valuePattern: '^(\d{4}-\d{2}-\d{2})$' }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1418,9 +1646,7 @@
       args:
         domain:
           - ["partner_id", "in", []]
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
+          - ["active", "in", [true, false]]
         fields: ["expected_revenue:sum"]
         groupby: [partner_id]
       records: "$[*]"
@@ -1432,9 +1658,7 @@
       args:
         domain:
           - ["partner_id", "in", []]
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
+          - ["active", "in", [true, false]]
         fields: ["expected_revenue:sum"]
         groupby: [partner_id]
       records: "$[*]"
@@ -1446,9 +1670,7 @@
       args:
         domain:
           - ["partner_id", "in", []]
-          - "|"
-          - ["active", "=", true]
-          - ["active", "=", false]
+          - ["active", "in", [true, false]]
         fields: ["expected_revenue:sum"]
         groupby: [partner_id]
       records: "$[*]"
@@ -1563,7 +1785,8 @@
     domain:
       - ["parent_id", "in", []]
       - ["is_company", "=", true]
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+      - ["active", "in", [true, false]]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
@@ -1585,6 +1808,7 @@
   # The filters a question about a group writes — which subsidiary, by name, domain, country or
   # owner — so Odoo narrows the family instead of the graph reading all of it.
   pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
     - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
     - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
     - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
@@ -1680,7 +1904,7 @@
   args:
     # No domain at all: the whole partner table, companies and people together.
     domain: []
-    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
     # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
     limit: 1000
   compute:
@@ -1734,6 +1958,148 @@
       operation: partnersSearchCount
       args:
         domain: []
+      valueField: "$"
+      keyField: scopeKey
+  cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
+
+# EVERY partner, ARCHIVED ONES TOO: nothing left out. `active`, `is_company` and `relationship` ride on the
+# record and are filters Odoo applies, so a query says which partners it means. The realm's views read this.
+- name: partnersEvery
+  kind: api
+  operation: partnersSearchRead
+  records: "$[*]"
+  keyArg: "context.scope"
+  echoKeyAs: scopeKey
+  args:
+    domain:
+      - ["active", "in", [true, false]]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
+    # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
+    limit: 1000
+  compute:
+    email: "CASE r.email WHEN false THEN null ELSE r.email END"
+    phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
+    city: "CASE r.city WHEN false THEN null ELSE r.city END"
+    country_id: "CASE r.country_id WHEN false THEN null ELSE r.country_id[0] END"
+    country: "CASE r.country_id WHEN false THEN null ELSE r.country_id[1] END"
+    website: "CASE r.website WHEN false THEN null ELSE r.website END"
+    industry_id: "CASE r.industry_id WHEN false THEN null ELSE r.industry_id[0] END"
+    user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
+    industry: "CASE r.industry_id WHEN false THEN null ELSE r.industry_id[1] END"
+    ownerName: "CASE r.user_id WHEN false THEN null ELSE r.user_id[1] END"
+    relationship: "CASE WHEN r.customer_rank > 0 THEN 'customer' WHEN r.supplier_rank > 0 THEN 'other' ELSE 'prospect' END"
+    sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
+    parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
+    parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
+  pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
+    - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
+    - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
+    - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
+    - { property: email, op: EQUALS, argPath: "domain.-", clause: ["email", "=", "{value}"] }
+    - { property: email, op: CONTAINS, argPath: "domain.-", clause: ["email", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: email, op: IN, argPath: "domain.-", clause: ["email", "in", "{values}"] }
+    - { property: city, op: EQUALS, argPath: "domain.-", clause: ["city", "=", "{value}"] }
+    - { property: city, op: CONTAINS, argPath: "domain.-", clause: ["city", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: website, op: EQUALS, argPath: "domain.-", clause: ["website", "=", "{value}"] }
+    - { property: website, op: CONTAINS, argPath: "domain.-", clause: ["website", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: phone, op: EQUALS, argPath: "domain.-", clause: ["phone", "=", "{value}"] }
+    - { property: is_company, op: EQUALS, argPath: "domain.-", clause: ["is_company", "=", "{value}"] }
+    - { property: country_id, op: EQUALS, argPath: "domain.-", clause: ["country_id", "=", "{value}"] }
+    - { property: country_id, op: IN, argPath: "domain.-", clause: ["country_id", "in", "{values}"] }
+    - { property: country, op: EQUALS, argPath: "domain.-", clause: ["country_id.name", "=", "{value}"] }
+    - { property: industry_id, op: EQUALS, argPath: "domain.-", clause: ["industry_id", "=", "{value}"] }
+    - { property: industry_id, op: IN, argPath: "domain.-", clause: ["industry_id", "in", "{values}"] }
+    - { property: industry, op: EQUALS, argPath: "domain.-", clause: ["industry_id.name", "=", "{value}"] }
+    - { property: user_id, op: EQUALS, argPath: "domain.-", clause: ["user_id", "=", "{value}"] }
+    - { property: user_id, op: IN, argPath: "domain.-", clause: ["user_id", "in", "{values}"] }
+    - { property: ownerName, op: EQUALS, argPath: "domain.-", clause: ["user_id.name", "=", "{value}"] }
+    - { property: parent_id, op: EQUALS, argPath: "domain.-", clause: ["parent_id", "=", "{value}"] }
+    - { property: parent_id, op: IN, argPath: "domain.-", clause: ["parent_id", "in", "{values}"] }
+    - { property: relationship, op: EQUALS, argPath: "domain.-", clause: ["customer_rank", ">", 0], valuePattern: '^(customer)$' }
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  # HOW MANY PARTNERS: one search_count over the door's own domain, not a walk of the book.
+  # Exact under the same rules as customersAll's count.
+  aggregates:
+    - measure: count
+      operation: partnersSearchCount
+      args:
+        domain:
+          - ["active", "in", [true, false]]
+      valueField: "$"
+      keyField: scopeKey
+  cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
+
+# The same read under a second name, so a query can look one company up by its exact name and list the names
+# near it, each asking Odoo for its own few: two reads of one producer in a query are made as one wide one.
+- name: partnersNamedLike
+  kind: api
+  operation: partnersSearchRead
+  records: "$[*]"
+  keyArg: "context.scope"
+  echoKeyAs: scopeKey
+  args:
+    domain:
+      - ["active", "in", [true, false]]
+    fields: [name, email, phone, city, country_id, is_company, website, parent_id, commercial_partner_id, industry_id, user_id, customer_rank, supplier_rank, active]
+    # No `load: ""` here, unlike every other door: see THE PARTNER DOORS at the top.
+    limit: 1000
+  compute:
+    email: "CASE r.email WHEN false THEN null ELSE r.email END"
+    phone: "CASE r.phone WHEN false THEN null ELSE r.phone END"
+    city: "CASE r.city WHEN false THEN null ELSE r.city END"
+    country_id: "CASE r.country_id WHEN false THEN null ELSE r.country_id[0] END"
+    country: "CASE r.country_id WHEN false THEN null ELSE r.country_id[1] END"
+    website: "CASE r.website WHEN false THEN null ELSE r.website END"
+    industry_id: "CASE r.industry_id WHEN false THEN null ELSE r.industry_id[0] END"
+    user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
+    industry: "CASE r.industry_id WHEN false THEN null ELSE r.industry_id[1] END"
+    ownerName: "CASE r.user_id WHEN false THEN null ELSE r.user_id[1] END"
+    relationship: "CASE WHEN r.customer_rank > 0 THEN 'customer' WHEN r.supplier_rank > 0 THEN 'other' ELSE 'prospect' END"
+    sourceUrl: "'http://localhost:8069/odoo/res.partner/' + toString(r.id)"
+    parent_id: "CASE r.parent_id WHEN false THEN null ELSE r.parent_id[0] END"
+    parentCompanyId: "CASE r.parent_id WHEN false THEN null ELSE (CASE WHEN toString(r.is_company) = 'true' THEN r.parent_id[0] ELSE null END) END"
+    commercialPartnerId: "CASE r.commercial_partner_id WHEN false THEN null ELSE r.commercial_partner_id[0] END"
+  pushdown:
+    - { property: active, op: EQUALS, argPath: "domain.-", clause: ["active", "=", "{value}"] }
+    - { property: id, op: EQUALS, argPath: "domain.-", clause: ["id", "=", "{value}"], valuePattern: '^(\d+)$', valueDomain: true }
+    - { property: id, op: IN, argPath: "domain.-", clause: ["id", "in", "{values}"] }
+    - { property: name, op: EQUALS, argPath: "domain.-", clause: ["name", "=", "{value}"] }
+    - { property: name, op: CONTAINS, argPath: "domain.-", clause: ["name", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: name, op: IN, argPath: "domain.-", clause: ["name", "in", "{values}"] }
+    - { property: email, op: EQUALS, argPath: "domain.-", clause: ["email", "=", "{value}"] }
+    - { property: email, op: CONTAINS, argPath: "domain.-", clause: ["email", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: email, op: IN, argPath: "domain.-", clause: ["email", "in", "{values}"] }
+    - { property: city, op: EQUALS, argPath: "domain.-", clause: ["city", "=", "{value}"] }
+    - { property: city, op: CONTAINS, argPath: "domain.-", clause: ["city", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: website, op: EQUALS, argPath: "domain.-", clause: ["website", "=", "{value}"] }
+    - { property: website, op: CONTAINS, argPath: "domain.-", clause: ["website", "ilike", "{value}"], match: ci, valuePattern: '^([^%_\\]*)$' }
+    - { property: phone, op: EQUALS, argPath: "domain.-", clause: ["phone", "=", "{value}"] }
+    - { property: is_company, op: EQUALS, argPath: "domain.-", clause: ["is_company", "=", "{value}"] }
+    - { property: country_id, op: EQUALS, argPath: "domain.-", clause: ["country_id", "=", "{value}"] }
+    - { property: country_id, op: IN, argPath: "domain.-", clause: ["country_id", "in", "{values}"] }
+    - { property: country, op: EQUALS, argPath: "domain.-", clause: ["country_id.name", "=", "{value}"] }
+    - { property: industry_id, op: EQUALS, argPath: "domain.-", clause: ["industry_id", "=", "{value}"] }
+    - { property: industry_id, op: IN, argPath: "domain.-", clause: ["industry_id", "in", "{values}"] }
+    - { property: industry, op: EQUALS, argPath: "domain.-", clause: ["industry_id.name", "=", "{value}"] }
+    - { property: user_id, op: EQUALS, argPath: "domain.-", clause: ["user_id", "=", "{value}"] }
+    - { property: user_id, op: IN, argPath: "domain.-", clause: ["user_id", "in", "{values}"] }
+    - { property: ownerName, op: EQUALS, argPath: "domain.-", clause: ["user_id.name", "=", "{value}"] }
+    - { property: parent_id, op: EQUALS, argPath: "domain.-", clause: ["parent_id", "=", "{value}"] }
+    - { property: parent_id, op: IN, argPath: "domain.-", clause: ["parent_id", "in", "{values}"] }
+    - { property: relationship, op: EQUALS, argPath: "domain.-", clause: ["customer_rank", ">", 0], valuePattern: '^(customer)$' }
+  paging: { style: offset, param: offset, sizeParam: limit, size: 1000, maxPages: 50 }
+  # HOW MANY PARTNERS: one search_count over the door's own domain, not a walk of the book.
+  # Exact under the same rules as customersAll's count.
+  aggregates:
+    - measure: count
+      operation: partnersSearchCount
+      args:
+        domain:
+          - ["active", "in", [true, false]]
       valueField: "$"
       keyField: scopeKey
   cache: { kind: ttl, seconds: 900, negativeTtlSeconds: 900 }
