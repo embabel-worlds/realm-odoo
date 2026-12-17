@@ -9,14 +9,14 @@
 # goes through toInteger() — sorting the raw property would be lexical and wrong.
 
 - name: OdooMeetingBriefing
-  description: |
-    A briefing for each upcoming meeting: debt, deals, chatter and news. For each upcoming
-    calendar meeting (past meetings never), who you are meeting, what they owe (exact), the open deals with win odds and how their chatter threads read, who
-    ultimately owns them, recent news — and a composed 4-6 sentence briefing. Answers "prep
-    me for my meeting with X", "brief me on my upcoming meetings", "what do I need to know
-    before my meetings". The customer parameter narrows to one counterparty, named exactly.
-    Upcoming means starting on or after today's date on the appliance's clock; meeting times
-    are UTC.
+  description: >-
+    A briefing for each upcoming meeting: debt, deals, chatter and news. Leaves out past and
+    archived meetings, and chatter Odoo logged itself; upcoming is from today, by the appliance's clock (times are UTC). One row per
+    meeting and attendee, our own people among them; a meeting with no guests has the customer
+    empty. Debt and open deals are those on the attendee's own record, not their employer's; credit
+    notes are not deducted. Owed in several currencies: owed is empty and owedByCurrency has each.
+    E.g. "brief me on my upcoming meetings", "what do I need to know before my meetings?", "prep me
+    for my meeting with X" (customer X, exact name).
   synonyms: [opportunity, lead, company, account, client]
   outputLabel: MeetingBriefing
   params:
@@ -31,16 +31,23 @@
   # real engine defect: the final-anchor cut probed with an alias earlier WITH stages had
   # consumed, poisoning the transaction — fixed and pinned in FinalAnchorCutTest.)
   cypher: |
-    MATCH (b:OdooBook)-[:HAS_MEETING]->(m:OdooMeeting)-[:MEETING_WITH]->(c:OdooCustomer)
-    WHERE m.start >= toString(date()) AND ($customer = '' OR c.name = $customer)
-    OPTIONAL MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
-    WITH b, m, c, count(DISTINCT i) AS unpaid, coalesce(sum(i.amount_residual),0) AS owed
-    OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead) WHERE l.won_status = 'pending'
-    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage)
-    WITH m, c, unpaid, owed, l, collect(DISTINCT msg.body) AS bodies
-    WITH m, c, unpaid, owed,
+    MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_MEETING]->(m:OdooMeeting)
+    WHERE m.active = true AND m.start >= toString(date())
+    OPTIONAL MATCH (m)-[:MEETING_WITH]->(c:OdooCustomer)
+    WITH m, c WHERE $customer = '' OR c.name = $customer
+    OPTIONAL MATCH (c)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+    WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
+    WITH m, c, i.currency AS owedIn, count(i) AS invoices, sum(i.amount_residual) AS amount
+    WITH m, c, sum(invoices) AS unpaid,
+         collect(CASE WHEN owedIn IS NOT NULL THEN {currency: owedIn, owed: amount, invoices: invoices} END) AS owedBy
+    OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead)
+    WHERE l.type = 'opportunity' AND l.won_status = 'pending' AND l.active = true
+    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage) WHERE msg.writtenBy = 'person'
+    WITH m, c, unpaid, owedBy, l, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
+    WITH m, c, unpaid, owedBy, l, collect(msg.body) AS bodies
+    WITH m, c, unpaid, owedBy,
          collect(DISTINCT CASE WHEN l IS NULL THEN NULL ELSE
-           'open deal "' + l.name + '": $' + coalesce(toString(l.expected_revenue),'?') +
+           'open deal "' + l.name + '": ' + coalesce(l.currency + ' ','') + coalesce(toString(l.expected_revenue),'?') +
            ' at ' + coalesce(toString(l.probabilityPercent),'?') + '% win probability' +
            CASE WHEN size(bodies) > 0
                 THEN ' -- thread: ' + reduce(s = '', x IN bodies[0..4] | s + ' | ' + coalesce(x,''))
@@ -48,11 +55,12 @@
          END) AS dealFacts
     OPTIONAL MATCH (c)-[:HAS_DIFFBOT_ORG]->(d:DiffbotOrganization)
     OPTIONAL MATCH (c)-[:HAS_NEWS]->(n:NewsItem)
-    WITH m, c, unpaid, owed, dealFacts, d,
+    WITH m, c, unpaid, owedBy, dealFacts, d,
          collect(DISTINCT CASE WHEN d IS NULL THEN NULL ELSE n.title END)[0..3] AS headlines
-    WITH m, c, unpaid, owed,
-         'Meeting: ' + m.name + ' on ' + m.start + ' with ' + c.name + '. ' +
-         CASE WHEN owed > 0 THEN 'They owe us $' + toString(owed) + ' across ' + toString(unpaid) + ' unpaid invoice(s). '
+    WITH m, c, unpaid, owedBy,
+         'Meeting: ' + m.name + ' on ' + m.start + ' with ' + coalesce(c.name, 'nobody else invited') + '. ' +
+         CASE WHEN unpaid > 0 THEN 'They owe us' + reduce(s = '', x IN owedBy | s + ' ' + x.currency + ' ' + toString(x.owed)) +
+                                   ' across ' + toString(unpaid) + ' unpaid invoice(s). '
               ELSE 'They have no unpaid invoices. ' END +
          CASE WHEN size(dealFacts) = 0 THEN 'No open deals. ' ELSE reduce(s = '', f IN dealFacts | s + f + ' ') END +
          CASE WHEN d IS NULL THEN 'No firmographics resolved for this customer. '
@@ -62,18 +70,22 @@
               ELSE 'Recent news: ' + reduce(s = '', h IN headlines | s + coalesce(h,'') + '; ') END
          AS factText
     RETURN m.id AS meetingId, m.name AS meeting, m.start AS starts,
-           c.id AS customerId, c.name AS customer, owed, unpaid AS unpaidInvoices,
+           c.id AS customerId, c.name AS customer,
+           CASE WHEN size(owedBy) > 1 THEN null WHEN size(owedBy) = 0 THEN 0.0 ELSE owedBy[0].owed END AS owed,
+           CASE WHEN size(owedBy) = 1 THEN owedBy[0].currency END AS owedCurrency,
+           owedBy AS owedByCurrency, unpaid AS unpaidInvoices,
            synthesize(factText, 'a meeting briefing for the salesperson attending: 4-6 sentences of plain prose, using ONLY these facts, never inventing or softening; if news is present mention the most relevant item; end with the one thing to raise') AS briefing
-    ORDER BY starts
+    ORDER BY starts, toInteger(meetingId), toInteger(customerId)
 
 - name: OdooDealTriage
-  description: |
-    How our open deals feel: each one triaged and its chatter read for sentiment. Classifies the top `limit`
-    open opportunities by expected revenue — strategic / standard / at_risk — and read the sentiment of their recent interactions from the chatter
-    thread. Each deal is a model call, so the view triages the top of the pipeline, not all of it. Answers "which deals are in trouble",
-    "which deals are at risk", "how do our opportunities feel", "triage the pipeline",
-    "understand our recent interactions", "which opportunities need attention". Sentiment is
-    null for a deal nobody has written on: silence is not neutral, it is unknown.
+  description: >-
+    How our open deals feel: each one triaged and its chatter read for sentiment. Leaves out won,
+    lost and archived deals, unqualified leads, and every deal below the top `limit` by expected
+    revenue, since each is a model call: triage picks among those only. Labels are strategic,
+    standard or at_risk; sentiment is from the newest six notes and emails people wrote (what Odoo logged itself, such as
+    a stage change, is left out), and empty when nobody has written. A deal with no customer has the customer empty. E.g. "how do our biggest
+    opportunities feel?", "triage the pipeline", "which big deals are at risk or in trouble?"
+    (triage at_risk).
   synonyms: [opportunity, company, account, client]
   outputLabel: DealTriage
   params:
@@ -99,20 +111,22 @@
   # Chatter arrives as Odoo's HTML — the judge is instructed to read meaning, and tags are
   # noise it tolerates (same stance as the briefing).
   cypher: |
-    MATCH (b:OdooBook)-[:HAS_OPEN_LEAD]->(l:OdooLead)
-    WITH l ORDER BY l.expected_revenue DESC LIMIT $limit
-    MATCH (l)-[:LEAD_OF]->(c:OdooCustomer)
-    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage)
-    WITH l, c, collect(DISTINCT msg.body) AS bodies
+    MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead)
+    WHERE l.type = 'opportunity' AND l.won_status = 'pending' AND l.active = true
+    WITH l ORDER BY l.expected_revenue DESC, toInteger(l.id) DESC LIMIT $limit
+    OPTIONAL MATCH (l)-[:LEAD_OF]->(c:OdooCustomer)
+    OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage) WHERE msg.writtenBy = 'person'
+    WITH l, c, msg ORDER BY msg.date DESC, toInteger(msg.id) DESC
+    WITH l, c, collect(msg.body) AS bodies
     OPTIONAL MATCH (c)-[:HAS_DIFFBOT_ORG]->(d:DiffbotOrganization)
     WITH l, c, bodies, d,
          CASE WHEN size(bodies) = 0 THEN ''
               ELSE reduce(s = '', x IN bodies[0..6] | s + ' | ' + coalesce(x,'')) END AS thread
     WITH l, c, d, thread,
-         classify(l.name + ' — ' + c.name +
+         classify(l.name + ' — ' + coalesce(c.name, 'no customer') +
            CASE WHEN d IS NULL THEN ''
                 ELSE ' (' + coalesce(toString(d.nbEmployees),'?') + ' employees)' END +
-           ', $' + coalesce(toString(l.expected_revenue),'?') +
+           ', ' + coalesce(l.currency + ' ', '') + coalesce(toString(l.expected_revenue),'?') +
            ' at ' + coalesce(toString(l.probabilityPercent),'?') + '% win probability' +
            CASE WHEN thread = '' THEN ' | no recent interactions'
                 ELSE ' | thread: ' + thread END,
@@ -125,4 +139,4 @@
            classify(thread, 'positive,neutral,negative',
              'Each item is the recent chatter on one sales opportunity. Judge the current disposition of the customer toward the deal from what was actually written.') AS sentiment,
            triage
-    ORDER BY revenue DESC
+    ORDER BY revenue DESC, toInteger(leadId) DESC

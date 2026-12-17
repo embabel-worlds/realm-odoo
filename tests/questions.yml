@@ -35,6 +35,10 @@
   expect: { nonEmpty: true }
 - question: "show me our open opportunities"
   expect: { nonEmpty: true }
+- question: "show the pipeline by stage, excluding lost deals"
+  expect: { matchesView: { name: OdooPipelineByStage, column: totalDealsInCurrency, args: { status: not_lost } } }
+- question: "every deal by stage, won and lost included"
+  expect: { matchesView: { name: OdooPipelineByStage, column: totalDealsInCurrency, args: { status: all } } }
 - question: "what is our biggest open opportunity"
   expect: { matchesView: { name: OdooOpenPipeline, column: expectedRevenue } }
 - question: "who still hasn't paid us"

@@ -4,3 +4,4 @@ stack/.env
 # The TypeScript build's dependencies. dist/node_modules/@embabel/runtime-types is force-added:
 # the compiled methods require it in the sandbox.
 node_modules/
+__pycache__/

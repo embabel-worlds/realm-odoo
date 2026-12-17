@@ -1,0 +1,25 @@
+Realm 0.2.11 (573bbb7), before any view was changed: verify_accuracy.py against two books, 2026-12-17.
+rows = askings whose rows were Odoo's, new columns aside; untold = exclusions the caller is not told; hidden = filters outside the Cypher.
+
+view                         rows, awkward book     rows, tidy book        untold hidden
+OdooPipelineReceivables      0/7                    7/7                         4      5
+OdooReceivablesByCustomer    0/3                    3/3                         3      5
+OdooOpenPipeline             0/5                    5/5                         4      4
+OdooOpenPipelineTotal        0/3                    2/3                         5      3
+OdooPipelineByStage          0/7                    1/7                         3      3
+OdooPipelineBySalesperson    0/7                    1/7                         3      3
+OdooWins                     3/8                    8/8                         4      3
+OdooLosses                   3/8                    8/8                         4      3
+OdooCustomerCount            1/1                    1/1                         0      2
+OdooOutstandingInvoices      2/3                    3/3                         2      4
+OdooCompanies                0/1                    0/1                         0      2
+OdooAccountSnapshot          3/9                    3/8                         7      5
+OdooFindCompany              8/10                   9/9                         3      2
+OdooCompanyDeals             10/23                  11/22                       5      2
+OdooCompanyGroup             5/12                   3/8                         3      4
+OdooCompanyGroupById         0/6                    0/4                         1      4
+OdooCompanyGroupSearch       5/6                    4/5                         2      4
+OdooMeetingBriefing          2/3                    1/1                         2      5
+OdooDealTriage               0/2                    2/2                         5      5
+
+0 of 19 views passed on either book.

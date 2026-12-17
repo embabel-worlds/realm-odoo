@@ -19,8 +19,15 @@
   const cards = document.getElementById('cards');
   const stageSel = document.getElementById('stage');
 
-  const money = (v) => v == null ? '—'
-    : '$' + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+  const money = (v, currency) => v == null ? '—'
+    : (currency ? currency + ' ' : '') + Number(v).toLocaleString(undefined, { maximumFractionDigits: 0 });
+
+  /* A total per currency, never across: 'USD 1,200 + EUR 300'. */
+  const sumOf = (items, figure) => {
+    const by = new Map();
+    for (const i of items) if (i[figure] != null) by.set(i.currency, (by.get(i.currency) || 0) + i[figure]);
+    return [...by].map(([currency, v]) => money(v, currency)).join(' + ');
+  };
 
   /* Envelope tolerance: the runtime returns {data} (public envelope) or {rows}. */
   const rowsOf = (res) => (res && (res.data || res.rows)) || [];
@@ -29,14 +36,14 @@
     cards.innerHTML = '<div class="o_empty">Loading live Odoo data…</div>';
     let res;
     try {
-      res = await embabel.views.invoke('OdooPipelineReceivables', { stage: stageSel.value });
+      res = await embabel.views.invoke('OdooPipelineReceivables', { stage: stageSel.value, limit: 500 });
     } catch (e) {
       cards.innerHTML = '<div class="o_empty">Could not reach the world: ' + e.message + '</div>';
       return;
     }
     const rows = rowsOf(res);
     if (!rows.length) {
-      cards.innerHTML = '<div class="o_empty">No open opportunities at "' + stageSel.value +
+      cards.innerHTML = '<div class="o_empty">No active opportunities at "' + stageSel.value +
         '" — try another stage.</div>';
       return;
     }
@@ -48,33 +55,37 @@
     for (const r of rows) {
       const c = byCustomer.get(r.customerId) ||
         { id: r.customerId, name: r.customer, email: r.email, opps: new Map(), invoices: new Map() };
-      if (r.leadId != null) c.opps.set(r.leadId, { name: r.opportunity, pipeline: r.expectedRevenue });
-      if (r.invoiceId != null) c.invoices.set(r.invoiceId, { name: r.invoice, owed: r.owed, due: r.due });
+      if (r.leadId != null) c.opps.set(r.leadId, { name: r.opportunity, pipeline: r.expectedRevenue, currency: r.currency });
+      if (r.invoiceId != null) c.invoices.set(r.invoiceId, { name: r.invoice, owed: r.owed, currency: r.owedCurrency, due: r.due });
       byCustomer.set(r.customerId, c);
     }
-    cards.innerHTML = '';
+    /* The view says how many rows there are before its limit; a short page says so. */
+    cards.innerHTML = rows[0].rowsInAll > rows.length
+      ? '<div class="o_empty">Showing the first ' + rows.length + ' of ' + rows[0].rowsInAll + ' rows (' +
+        rows[0].dealsAtStage + ' deals at this stage), by customer name.</div>'
+      : '';
     for (const [, c] of byCustomer) {
-      const name = c.name;
-      const pipeline = [...c.opps.values()].reduce((a, b) => a + (b.pipeline || 0), 0);
-      const owed = [...c.invoices.values()].reduce((a, b) => a + (b.owed || 0), 0);
+      const name = c.name || 'No customer';
+      const pipeline = sumOf(c.opps.values(), 'pipeline') || money(0);
+      const owed = sumOf(c.invoices.values(), 'owed');
       const card = document.createElement('div');
       card.className = 'o_card';
       card.id = 'customer-' + c.id;
       card.innerHTML =
-        '<h2>' + name + ' <a class="o_ext" target="_blank" rel="noopener" title="Open in Odoo" href="' +
-        odooUrl('res.partner', c.id) + '">\u2197</a> ' + (owed > 0
-          ? '<span class="o_pill o_pill_owe">owes ' + money(owed) + '</span>'
+        '<h2>' + name + (c.id == null ? ' ' : ' <a class="o_ext" target="_blank" rel="noopener" title="Open in Odoo" href="' +
+        odooUrl('res.partner', c.id) + '">\u2197</a> ') + (owed
+          ? '<span class="o_pill o_pill_owe">owes ' + owed + '</span>'
           : '<span class="o_pill o_pill_clear">nothing owed</span>') + '</h2>' +
         '<div class="o_mail">' + (c.email || '') + '</div>' +
-        '<div class="o_sec">Open opportunities · ' + money(pipeline) + ' pipeline</div>' +
+        '<div class="o_sec">Active opportunities · ' + pipeline + '</div>' +
         [...c.opps].map(([leadId, o]) =>
           '<div class="o_row" data-lead="' + leadId + '"><span>' + o.name +
-          ' <span class="o_judged"></span></span><span class="o_money">' + money(o.pipeline) + '</span></div>').join('') +
+          ' <span class="o_judged"></span></span><span class="o_money">' + money(o.pipeline, o.currency) + '</span></div>').join('') +
         (c.invoices.size
           ? '<div class="o_sec">Unpaid invoices</div>' +
             [...c.invoices.values()].map(i =>
               '<div class="o_row"><span>' + i.name + (i.due ? ' · due ' + i.due : '') +
-              '</span><span class="o_money o_owed">' + money(i.owed) + '</span></div>').join('')
+              '</span><span class="o_money o_owed">' + money(i.owed, i.currency) + '</span></div>').join('')
           : '') +
         '<div class="o_read"><button class="o_btn o_btn_ghost">AI read</button></div>';
       card.querySelector('.o_read button').addEventListener('click', () => aiRead(card, name, c, pipeline, owed));
@@ -119,10 +130,10 @@
       rows.map(r =>
         '<div class="o_brief">' +
         '<div class="o_brief_top"><strong>' + r.meeting + '</strong> · ' + r.starts +
-        ' · <a class="o_link" href="#customer-' + r.customerId + '">' + r.customer + '</a> ' +
+        (r.customerId == null ? ' ' : ' · <a class="o_link" href="#customer-' + r.customerId + '">' + r.customer + '</a> ') +
         '<a class="o_ext" target="_blank" rel="noopener" title="Open in Odoo" href="' +
         odooUrl('calendar.event', r.meetingId) + '">↗</a>' +
-        (r.owed > 0 ? ' <span class="o_pill o_pill_owe">owes ' + money(r.owed) + '</span>' : '') +
+        ((r.owedByCurrency || []).length ? ' <span class="o_pill o_pill_owe">owes ' + sumOf(r.owedByCurrency, 'owed') + '</span>' : '') +
         '</div>' +
         '<div class="o_brief_text"></div></div>').join('');
     /* The briefing is model prose — painted as text, never parsed. */
@@ -135,10 +146,10 @@
     btn.disabled = true; btn.textContent = 'Reading…';
     const facts =
       'Customer: ' + name + '\n' +
-      'Open opportunities: ' + [...c.opps.values()].map(o => o.name + ' (' + money(o.pipeline) + ')').join('; ') + '\n' +
-      'Total pipeline: ' + money(pipeline) + '\n' +
+      'Active opportunities: ' + [...c.opps.values()].map(o => o.name + ' (' + money(o.pipeline, o.currency) + ')').join('; ') + '\n' +
+      'Total expected revenue: ' + pipeline + '\n' +
       'Unpaid invoices: ' + (c.invoices.size
-        ? [...c.invoices.values()].map(i => i.name + ' ' + money(i.owed) + (i.due ? ' due ' + i.due : '')).join('; ')
+        ? [...c.invoices.values()].map(i => i.name + ' ' + money(i.owed, i.currency) + (i.due ? ' due ' + i.due : '')).join('; ')
         : 'none');
     try {
       const out = await gateway.ai.complete({

@@ -28,16 +28,13 @@ the engine injects join keys. Two shapes recur:
 into the domain's `IN` list — up to 200 a call — and every record carries the key it belongs to:
 
 ```yaml
-- name: unpaidInvoicesByPartner
+- name: invoicesByPartner
   operation: invoicesSearchRead
   keyType: int                 # Odoo domains are TYPED: partner_id in ["9"] matches NOTHING, silently
   keyArg: "domain.0.2"         # keys land in the IN list of the first domain clause
   args:
     domain:
-      - ["partner_id", "in", []]
-      - ["move_type", "=", "out_invoice"]
-      - ["state", "=", "posted"]
-      - ["payment_state", "in", ["not_paid", "partial"]]
+      - ["partner_id", "in", []]     # nothing else is fixed here: which invoices is the query's to say
     fields: [name, partner_id, amount_total, amount_residual, invoice_date_due, currency_id, ...]
   compute:
     partnerKey: "r.partner_id[0]"   # the record says whose it is; no echo, so the call is batched
@@ -62,7 +59,10 @@ case-blind `ilike`. A door that returns records in a declared order (`orderedBy`
 invoices largest first, the open pipeline biggest first) lets a top-N read only its first page.
 
 **Book doors** fetch whole sets — all customers, all open leads, all meetings — behind a
-single default anchor, so questions about the collection need no literal nobody could know.
+single default anchor, so questions about the collection need no literal nobody could know. The
+`HAS_ANY_…` doors fetch them with nothing left out, and the views read those: which records a view
+means is in its own `WHERE`, where the engine and the caller can see it. The producers' fixed arguments
+hold no choice a caller would want to know of.
 
 ## Layer 3 — types and virtual joins (`types/`)
 
@@ -129,10 +129,11 @@ ask rather than regenerated per question. Every view returns ids beside display 
 (`customerId`, `leadId`, `invoiceId`) — dedupe and record-linking both key on ids, never on
 names, because names duplicate and figures merged by name once inflated a demo total.
 
-The signature cross-system query, verbatim from `OdooDebtorOwnership`:
+The signature cross-system query, in outline (`OdooDebtorOwnership` picks its debtors first):
 
 ```cypher
-MATCH (b:OdooBook)-[:HAS_CUSTOMER]->(c:OdooCustomer)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
+MATCH (b:OdooBook)-[:HAS_ANY_PARTNER]->(c:OdooCustomer)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
 WITH c, sum(i.amount_residual) AS totalOwed
 MATCH (c)-[:HAS_DIFFBOT_ORG]->(d:DiffbotOrganization)
 WHERE d.ultimateParentName IS NOT NULL AND d.ultimateParentName <> d.name
@@ -163,13 +164,13 @@ piece: one Virtual Cypher query walks meeting → attendees → debt → open de
 firmographics → news, assembles a per-meeting fact text, and reduces it:
 
 ```cypher
-MATCH (b:OdooBook)-[:HAS_MEETING]->(m:OdooMeeting)-[:MEETING_WITH]->(c:OdooCustomer)
-WHERE m.start >= toString(date()) AND ($customer = '' OR c.name = $customer)
-OPTIONAL MATCH (c)-[:HAS_UNPAID_INVOICE]->(i:OdooInvoice)
-WITH b, m, c, count(DISTINCT i) AS unpaid, coalesce(sum(i.amount_residual),0) AS owed
-OPTIONAL MATCH (c)-[:HAS_OPPORTUNITY]->(l:OdooLead) WHERE l.won_status = 'pending'
-OPTIONAL MATCH (l)-[:HAS_MESSAGE]->(msg:OdooMessage)
--- ... two more stages assemble deal facts, thread text, firmographics, gated news ...
+MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_MEETING]->(m:OdooMeeting)
+WHERE m.active = true AND m.start >= toString(date())
+OPTIONAL MATCH (m)-[:MEETING_WITH]->(c:OdooCustomer)
+WITH m, c WHERE $customer = '' OR c.name = $customer
+OPTIONAL MATCH (c)-[:HAS_ANY_INVOICE]->(i:OdooInvoice)
+WHERE i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0
+-- ... more stages total the debt per currency, and assemble deal facts, thread text, firmographics, gated news ...
 RETURN m.id AS meetingId, m.name AS meeting, m.start AS starts,
        c.id AS customerId, c.name AS customer, owed, unpaid AS unpaidInvoices,
        synthesize(factText, 'a meeting briefing for the salesperson attending: ...') AS briefing

@@ -20,8 +20,8 @@ its Odoo record, and ships the tests that prove the numbers.
 
 ## What's inside
 
-- `types/` — `OdooLead`, `OdooCustomer`, `OdooInvoice`, `OdooOrder`, plus two DOORS:
-  `OdooStagePipeline` (pinned by stage name) and `OdooBook` (identity default `all`, so an
+- `types/` — `OdooLead`, `OdooCustomer`, `OdooInvoice`, `OdooOrder`, plus one DOOR:
+  `OdooBook` (identity default `all`, so an
   unpinned `MATCH (b:OdooBook)` self-pins — generators and humans write anchors bare).
   Every relation is declared from what the ORM itself states; nothing is guessed.
 - `producers/` — `search_read` through JSON-2, reading only the fields the types use. Every
@@ -32,9 +32,11 @@ its Odoo record, and ships the tests that prove the numbers.
   doors read 1,000 records a page, and a top-N by expected revenue or by amount owed is the
   first page. Conventions that were each learned the hard way, and commented where they live:
   bare many2one ids for joins, `keyType: int` (Odoo matches nothing on string ids, silently),
-  partnerless leads filtered (Odoo spells "no partner" as `false`).
+  a missing many2one as null (Odoo spells it `false`). The `HAS_ANY_…` doors leave nothing out; the
+  narrower ones say what they leave out, and no view reads them.
 - `views/` — the answer surface: receivables per customer, outstanding invoices, open
-  pipeline (probability-filterable) and its totals per stage and per salesperson, wins and
+  pipeline (probability-filterable), deals per stage and per salesperson for any status (open by
+  default; `not_lost`, `all`, `won`, `lost`, `archived`) with their totals, wins and
   losses (date-windowable), customer count, one company's whole position
   (`OdooAccountSnapshot`, its deal figures in `currency`), one company's deals one row each by
   stage, status and window (`OdooCompanyDeals`, by exact name or id — never a book view filtered
@@ -95,9 +97,17 @@ its Odoo record, and ships the tests that prove the numbers.
     sh tests/verify.sh
 
 Green means: figures reconcile against Odoo to the cent, every view answers with every
-parameter, every filter Odoo is asked to apply narrows what comes back (L2b: one company costs
-at most three source calls, its group six, the ten biggest invoices two — whatever the size of
-the book), and every battery question passes — money ones equal to their views.
+parameter, every filter Odoo is asked to apply narrows what comes back (L2b: one company costs at
+most three source calls and its group six, whatever the size of the book, beside a page per 1,000
+companies for the names near it, held 15 minutes), and every battery question passes — money ones
+equal to their views.
+
+That every view covers what it says, and says what it leaves out, is checked on its own, reading Odoo
+only and calling no model:
+
+    ODOO=http://127.0.0.1:8069 ODOO_KEY=<key> \
+    APPLIANCE=http://127.0.0.1:4342 AUTH=<user:pass> \
+    python3 tests/accuracy/verify_accuracy.py
 
 ## Working on what you find
 
@@ -156,18 +166,18 @@ beside this one. A new file keeps the prefix.
   sponsor's account, "— Chaser (an agent)" on its own.
   `tests/verify-writes.sh` calls every verb through the appliance, reconciles the result against
   Odoo, and undoes it; `verify.sh` runs it only with `VERIFY_WRITES=1`.
-- **Counts are read, not asked.** "How many" reads the records, a page of 1,000 at a time.
-  Odoo can count (`search_count`, `read_group`), but the engine asks an aggregate with the
-  producer's own arguments, which would send `search_count` the page `limit` and cap the count
-  at a page; until an aggregate can carry its own arguments, declaring one would answer a
-  confident wrong number. See WHY NO `aggregates:` in `producers/odoo.yml`.
+- **What a view leaves out is in its Cypher and its description.** Nothing is filtered in a producer's
+  arguments without the caller being told. `tests/accuracy/verify_accuracy.py` holds every view to
+  that: its rows against Odoo's, what it leaves out against what it says, and no hidden filter.
+  `tests/accuracy/seed_edges.py` writes the records a tidy book lacks into a disposable Odoo.
+- **It sees what the API key's user sees.** A company of yours that user has no access to is in no
+  figure, and nothing here can tell.
 - **`probability` is a fraction** (0.65), as the business vocabulary defines it; Odoo's own
   percent is `probabilityPercent` (65). Views that showed `probability` show
   `probabilityPercent` since 0.2.0, and `OdooPipelineReceivables`' `pipeline` column is
   `expectedRevenue`.
-- **Known boundaries**: leads without a partner are excluded from partner-joined doors
-  (Odoo spells "no partner" as `false`; the engine now drops such keys at the seam, and the
-  producer's domain filter also skips the wasted fetch); Odoo demo data genuinely contains duplicate
+- **Known boundaries**: a company group is read four levels down; a book door stops, and says so, at
+  50,000 records; Odoo demo data genuinely contains duplicate
   invoice NAMES with distinct ids — everything here keys on ids, which is why that is
   visible rather than silently merged.
 
