@@ -466,19 +466,22 @@
            sameName AS companiesWithThisName, near AS otherCompaniesWithNearNames
     ORDER BY toInteger(customerId)
 
-# A fragment of a name becomes candidates, never figures: who the companies are, and nothing they
-# owe or are being sold, so no single call can answer a figure for the wrong one.
-# RANKED BY CLOSENESS, NEVER ALPHABETICALLY: the exact company first, then the names nearest to
-# what was asked. Every candidate contains the term, so it differs from it only by what was added
-# around it: its edit distance IS the difference in length, and that is the order.
+# A name becomes a yes or no, in words, and never a figure: whether a company is named exactly this, and
+# its id. No company of that name is ONE row saying so, because an empty answer reads as "I could not
+# tell" and a client then answers with a company whose name is near. Similar names are behind
+# `similar: true`, in their own column and without an id, so that what they are for is asking the person
+# "did you mean ...", and the name the person then confirms goes to the other views like any other.
+# Similar is: the name contains what was asked. Nearest first: every one contains the term, so its edit
+# distance IS the difference in length.
 - name: OdooFindCompany
   description: >-
-    Find companies from part of a name: candidate names and ids, no figures. Leaves out people;
-    archived companies are here, marked archived. At most `limit` (candidatesInAll counts all): the
-    exact name first with exactName true, then the nearest. No row: no company's name contains it. A
-    candidate whose name differs by a suffix, prefix or code is a DIFFERENT company: report it as a
-    near match, never its figures as the asked one's. E.g. "which companies are called something
-    like X?", "what is X's id?"
+    Whether the CRM knows a company named exactly this, and its id. ONE row per company of that exact name
+    (several may share it), or ONE row saying NO COMPANY has it: then that name has none.
+    Leaves out people; archived companies are here, marked archived. No figures: for them use the other
+    views with the exact name. similar: true also lists companies whose name contains it, in the column
+    similarCompany with no id, at most `limit`, nearest first: use it only when the question gives part of a name or may have mistyped
+    it, to ask the person which they meant. Every one is a DIFFERENT company, and its figures are never
+    the asked one's. E.g. "is there a company called X?", "what is X's id?"
   finder: true
   synonyms: [account, client]
   outputLabel: OdooFoundCompanyRow
@@ -486,25 +489,40 @@
     name:
       type: string
       required: true
-      description: "A company's name or a fragment of it, any case; matched as a substring. When a candidate is named exactly this (exactName true, the first row), answer for that company alone."
+      description: "The company's name with EVERY word the question gives it, as Odoo holds it (capitals, punctuation and legal suffix included). 'Acme Foods AB' and 'Acme Foods' are two companies: never shorten the name."
+    similar:
+      type: boolean
+      default: false
+      description: "true: also list the names that contain this one, in similarCompany. They are other companies."
     limit:
       type: int
-      default: 50
-      description: "Maximum candidates, nearest first."
+      default: 20
+      description: "Maximum similar names, nearest first. Ignored unless similar is true."
   cypher: |
-    MATCH (b:OdooBook {scope:'all'})-[:HAS_PARTNER_NAMED_LIKE]->(c:OdooCustomer)
-    WHERE c.is_company = true AND toLower(c.name) CONTAINS toLower($name)
-    WITH collect({id: c.id, name: c.name, website: c.website, city: c.city, relationship: c.relationship,
-                  archived: c.active = false}) AS found
-    UNWIND found AS r
-    RETURN r.id AS customerId, r.name AS company, r.website AS website, r.city AS city,
-           r.relationship AS relationship, r.name = $name AS exactName, r.archived AS archived,
-           size(found) AS candidatesInAll
-    ORDER BY exactName DESC,
-             abs(size(company) - size($name)),
-             CASE WHEN toLower(company) STARTS WITH toLower($name) THEN 0 ELSE 1 END,
-             company, toInteger(customerId)
-    LIMIT $limit
+    MATCH (b:OdooBook {scope:'all'})
+    OPTIONAL MATCH (b)-[:HAS_ANY_PARTNER]->(c:OdooCustomer)
+    WHERE c.is_company = true AND c.name = $name
+    WITH b, collect(CASE WHEN c IS NULL THEN null ELSE {id: c.id, name: c.name, website: c.website, city: c.city,
+                                                         relationship: c.relationship, archived: c.active = false} END) AS exact
+    OPTIONAL MATCH (b)-[:HAS_PARTNER_NAMED_LIKE]->(o:OdooCustomer)
+    WHERE o.is_company = true AND toLower(o.name) CONTAINS toLower($name)
+    WITH exact, o ORDER BY abs(size(o.name) - size($name)),
+                           CASE WHEN toLower(o.name) STARTS WITH toLower($name) THEN 0 ELSE 1 END, o.name
+    WITH exact, collect(DISTINCT CASE WHEN o IS NULL OR o.name = $name THEN null ELSE o.name END) AS near
+    UNWIND (CASE WHEN size(exact) > 0
+                 THEN [e IN exact | {rank: 0, id: e.id, company: e.name, website: e.website, city: e.city, relationship: e.relationship,
+                         archived: e.archived, exact: true,
+                         note: 'The records of exactly "' + e.name + '" only. If the question names it with any other word or suffix (AB, Ltd, Inc, GmbH, Group), that is another company: look up the whole name.'}]
+                 ELSE [{rank: 0, exact: false,
+                         note: 'NO COMPANY IS NAMED EXACTLY "' + $name + '" in the CRM: the answer for that name is none. Do not answer with another company, however similar its name. A company named with any other word or suffix (AB, Ltd, Inc, GmbH, Group) is another company.'
+                         + (CASE WHEN $similar THEN ' Similar names found, to ask the person about and not to answer with: ' + toString(size(near)) + '.'
+                                 ELSE ' To help with part of a name, or a mistyped one, similar: true lists similar names to ask the person about.' END)}] END)
+           + [i IN (CASE WHEN $similar THEN range(0, size(near[0..$limit]) - 1) ELSE [] END) | {rank: 1 + i, similar: near[i], exact: false,
+                         note: 'A different company, not "' + $name + '". Its records belong to it, never to "' + $name + '".'}] AS row
+    RETURN $name AS askedFor, row.note AS note, row.exact AS exactName, row.id AS customerId, row.company AS company,
+           row.website AS website, row.city AS city, row.relationship AS relationship, row.archived AS archived,
+           row.similar AS similarCompany
+    ORDER BY row.rank, toInteger(customerId)
 
 # ONE company's deals, one row each, read from the company: the company by its exact name or id
 # (Odoo filters by it), then the deals filed on it that the status asks for.

@@ -225,11 +225,48 @@ def company_deals(company, status="", since="", until=""):
     return rows
 
 
-def find(name, limit=50):
-    found = [p for p in COMPANIES if name.lower() in p["name"].lower()]
-    found.sort(key=lambda p: (p["name"] != name, abs(len(p["name"]) - len(name)), not p["name"].lower().startswith(name.lower()), p["name"], p["id"]))
-    return [{"customerId": sid(p["id"]), "company": p["name"], "website": text(p["website"]), "city": text(p["city"]), "relationship": relation(p),
-             "exactName": p["name"] == name, "archived": not p["active"], "candidatesInAll": len(found)} for p in found[:limit]]
+FIND_NONE = ('NO COMPANY IS NAMED EXACTLY "{0}" in the CRM: the answer for that name is none. Do not answer with another company, however similar its name. '
+             'A company named with any other word or suffix (AB, Ltd, Inc, GmbH, Group) is another company.')
+FIND_HOW = " To help with part of a name, or a mistyped one, similar: true lists similar names to ask the person about."
+
+
+def find(name, similar=False, limit=20):
+    """One row per company of exactly this name, or one row saying none has it; near names only when asked, with no id."""
+    base = {"askedFor": name, "exactName": False, "customerId": None, "company": None, "website": None, "city": None, "relationship": None,
+            "archived": None, "similarCompany": None}
+    near = sorted({p["name"] for p in COMPANIES if name.lower() in p["name"].lower() and p["name"] != name},
+                  key=lambda n: (abs(len(n) - len(name)), not n.lower().startswith(name.lower()), n))[:limit] if similar else []
+    exact = sorted((p for p in COMPANIES if p["name"] == name), key=lambda p: p["id"])
+    full = {p["name"] for p in COMPANIES if name.lower() in p["name"].lower() and p["name"] != name}
+    rows = [{**base, "exactName": True, "customerId": sid(p["id"]), "company": p["name"], "website": text(p["website"]), "city": text(p["city"]),
+             "relationship": relation(p), "archived": not p["active"],
+             "note": f'The records of exactly "{p["name"]}" only. If the question names it with any other word or suffix (AB, Ltd, Inc, GmbH, Group), '
+                     "that is another company: look up the whole name."} for p in exact]
+    if not exact:
+        tail = f" Similar names found, to ask the person about and not to answer with: {len(full)}." if similar else FIND_HOW
+        rows = [{**base, "note": FIND_NONE.format(name) + tail}]
+    return rows + [{**base, "similarCompany": n, "note": f'A different company, not "{name}". Its records belong to it, never to "{name}".'} for n in near]
+
+
+def name_finder():
+    """What the finder must say, asked of the running appliance: the exact name, a missing one, a shortened one, and similar: true."""
+    top = NAMES[0]
+    shorter = next((p["name"][:-1] for p in COMPANIES if len(p["name"]) > 4 and p["name"][:-1] not in {q["name"] for q in COMPANIES}
+                    and any(p["name"][:-1].lower() in q["name"].lower() for q in COMPANIES)), top[:-1])
+    ask_ = lambda **kw: ask("OdooFindCompany", kw)[1]
+    wrong = []
+    rows = ask_(name=top)
+    if not rows or any(not r["exactName"] or r["company"] != top or r.get("similarCompany") for r in rows):
+        wrong.append(f"the exact name {top!r}: {[(r.get('company'), r.get('similarCompany')) for r in rows][:3]}")
+    for label, name_ in (("a missing name", "No such company at all"), ("a shortened name", shorter)):
+        rows = ask_(name=name_)
+        if len(rows) != 1 or rows[0]["exactName"] or rows[0].get("customerId") or rows[0].get("similarCompany") or "NO COMPANY IS NAMED EXACTLY" not in rows[0]["note"]:
+            wrong.append(f"{label} {name_!r} is not one row saying no company has it: {len(rows)} rows, e.g. {json.dumps(rows[:1])[:200]}")
+    rows = ask_(name=shorter, similar=True)
+    similar = [r for r in rows if r.get("similarCompany")]
+    if not similar or any(r.get("customerId") or r["exactName"] or r["similarCompany"] == shorter or shorter.lower() not in r["similarCompany"].lower() for r in similar):
+        wrong.append(f"similar: true for {shorter!r}: {len(similar)} similar names, e.g. {json.dumps(similar[:1])[:200]}")
+    return "; ".join(wrong) or None
 
 
 def group_rows(p, said):
@@ -356,7 +393,9 @@ VIEWS = {
     "OdooAccountSnapshot": (snapshot, [{"company": n} for n in NAMES], [CREDIT, DRAFT, UNQUALIFIED, ARCHIVED, GONE, PEOPLE,
                             ("names more than one company has", lambda kw: sum(c > 1 for c in collections.Counter(p["name"] for p in COMPANIES).values()), r"share"),
                             ("no exact match", lambda kw: 1, r"no company of that exact name")]),
-    "OdooFindCompany": (find, [{"name": n} for n in NAMES] + [{"name": NAMES[0][:3], "limit": 4}], [PEOPLE, GONE, ("candidates beyond the limit", lambda kw: 0, r"at most `limit`")]),
+    "OdooFindCompany": (find, [{"name": n} for n in NAMES] + [{"name": n, "similar": True} for n in NAMES]
+                        + [{"name": NAMES[0][:3], "similar": True, "limit": 4}, {"name": NAMES[0][:3]}],
+                        [PEOPLE, GONE, ("similar names beyond the limit", lambda kw: max(0, len(find(NAMES[0][:3], True, BIG)) - 21), r"at most `limit`")]),
     "OdooCompanyDeals": (company_deals, [{"company": n} for n in NAMES + IDS] + [{"company": NAMES[0], **s} for s in STATUSES]
                          + [{"company": NAMES[0], **w} for w in WINDOWS],
                          [UNQUALIFIED, ARCHIVED, PEOPLE, GONE, ("no exact match", lambda kw: 1, r"no company of that exact name"),
@@ -588,6 +627,10 @@ def main():
         why = chatter_door()
         bad += bool(why)
         print(f"  {'FAIL' if why else 'ok  '} the chatter door: every entry is reached, and writtenBy tells a person's from Odoo's own" + (f"\n         ROWS   {why}" if why else ""))
+    if not only:
+        why = name_finder()
+        bad += bool(why)
+        print(f"  {'FAIL' if why else 'ok  '} the name finder: an exact name, a missing one and a shortened one each answer in words, and near names come only with similar: true" + (f"\n         ROWS   {why}" if why else ""))
     if not only:
         why, away = archived_doors()
         bad += bool(why)
