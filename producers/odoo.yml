@@ -103,6 +103,7 @@
     order: "expected_revenue desc, id desc"
     limit: 1000
   compute:
+    company_currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[0] END"   # bare: the raw pair cannot be stored
     stageKey: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[1] END"
     user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
@@ -458,6 +459,7 @@
     order: "date_order desc, id desc"
     limit: 1000
   compute:
+    currency_id: "CASE r.currency_id WHEN false THEN null ELSE r.currency_id[0] END"   # bare: the raw pair cannot be stored
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     partnerKey: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     state: "CASE r.state WHEN false THEN null ELSE r.state END"
@@ -774,6 +776,7 @@
     order: "expected_revenue desc, id desc"
     limit: 1000
   compute:
+    company_currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[0] END"   # bare: the raw pair cannot be stored
     user_id: "CASE r.user_id WHEN false THEN null ELSE r.user_id[0] END"
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     email_from: "CASE r.email_from WHEN false THEN null ELSE r.email_from END"
@@ -922,6 +925,8 @@
     limit: 1000
   orderedBy: [{ property: expected_revenue, descending: true }]
   compute:
+    lost_reason_id: "CASE r.lost_reason_id WHEN false THEN null ELSE r.lost_reason_id[0] END"   # bare: the raw pair cannot be stored
+    company_currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[0] END"   # bare: the raw pair cannot be stored
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     email_from: "CASE r.email_from WHEN false THEN null ELSE r.email_from END"
     stage_id: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[0] END"
@@ -1066,6 +1071,8 @@
     order: "date_closed desc, id desc"
     limit: 1000
   compute:
+    lost_reason_id: "CASE r.lost_reason_id WHEN false THEN null ELSE r.lost_reason_id[0] END"   # bare: the raw pair cannot be stored
+    company_currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[0] END"   # bare: the raw pair cannot be stored
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     email_from: "CASE r.email_from WHEN false THEN null ELSE r.email_from END"
     stage_id: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[0] END"
@@ -1363,6 +1370,7 @@
     order: "date_deadline asc, id asc"
     limit: 1000
   compute:
+    activity_type_id: "CASE r.activity_type_id WHEN false THEN null ELSE r.activity_type_id[0] END"   # bare: the raw pair cannot be stored
     res_model: "CASE r.res_model WHEN false THEN null ELSE r.res_model END"
     res_name: "CASE r.res_name WHEN false THEN null ELSE r.res_name END"
     summary: "CASE r.summary WHEN false THEN null ELSE r.summary END"
@@ -1557,6 +1565,8 @@
     # No `load: ""`: a lead door is a PARTNER-DOOR shape (see the top of this file).
     limit: 1000
   compute:
+    lost_reason_id: "CASE r.lost_reason_id WHEN false THEN null ELSE r.lost_reason_id[0] END"   # bare: the raw pair cannot be stored
+    company_currency: "CASE r.company_currency WHEN false THEN null ELSE r.company_currency[0] END"   # bare: the raw pair cannot be stored
     partner_id: "CASE r.partner_id WHEN false THEN null ELSE r.partner_id[0] END"
     email_from: "CASE r.email_from WHEN false THEN null ELSE r.email_from END"
     stage_id: "CASE r.stage_id WHEN false THEN null ELSE r.stage_id[0] END"
