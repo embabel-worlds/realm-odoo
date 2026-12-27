@@ -322,7 +322,7 @@ test("the compiled tier's commands are carried over with the same Odoo calls", a
   await assert.rejects(() => d.update({}), /at least one field/);
   await assert.rejects(() => c.scheduleFollowUp({ summary: "x", due: "soon" }), /due must be/);
   assert.deepEqual(g.sent.map((s) => s.api), ["odoo.partnerMessagePost", "odoo.partnerActivitySchedule", "odoo.calendarEventCreate", "kg.neighbors", "odoo.leadActivitySchedule", "odoo.leadWrite"]);
-  assert.deepEqual(g.sent[0].args, { ids: [42], body: "called them", message_type: "comment", subtype_xmlid: "mail.mt_note" });
+  assert.deepEqual(g.sent[0].args, { ids: [42], body: "called them", message_type: "comment" });
   assert.deepEqual(g.sent[2].args.vals_list[0], { name: "QBR", start: "2026-12-02 10:00:00", stop: "2026-12-02 10:30:00", partner_ids: [[6, 0, [42]]] });
   assert.deepEqual(g.sent[2].args.context, { no_mail_to_attendees: true });
   assert.deepEqual(g.sent[3].args, { id: "42", hops: 2 });
