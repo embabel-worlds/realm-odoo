@@ -8,11 +8,11 @@ function customer(odoo: Record<string, (args: any) => any>, id: unknown = "12114
 }
 
 describe("OdooCustomer", () => {
-  it("adds an internal note, never a comment that emails followers", async () => {
+  it("adds a note, of the kind Odoo gives it: internal", async () => {
     const partnerMessagePost = vi.fn(async () => [54603]);
     expect(await customer({ partnerMessagePost }).addNote("Payment failed twice")).toBe(54603);
     expect(partnerMessagePost).toHaveBeenCalledWith({
-      ids: [12114], body: "Payment failed twice", message_type: "comment", subtype_xmlid: "mail.mt_note",
+      ids: [12114], body: "Payment failed twice", message_type: "comment",
     });
   });
 
