@@ -1,13 +1,8 @@
 /*
- * What can be done to an Odoo customer or deal, carried over unchanged from src/api/ (customer.ts,
- * lead.ts and odoo.ts), where the compiled bundle declares them. A realm.ts realm builds its types
- * from wasm/handlers.ts and not from that bundle, so the same commands live here too, with the same
- * names, arguments, doc comments and Odoo calls; the types in handlers.ts extend these classes.
- *
- * Each calls one of the realm's write operations in apis/odoo-json2.json, which a world can hold
- * for a person's approval or refuse.
+ * What can be done to an Odoo customer or deal. The types in handlers.ts extend these classes. Each
+ * command calls one of the realm's write operations in apis/odoo-json2.json.
  */
-import { Entity } from "@embabel/realm-types";
+import { Entity, Reads } from "@embabel/realm-types";
 
 export interface FollowUp {
   /** What needs doing, as it will read in the assignee's list. */
@@ -74,13 +69,14 @@ function odooId(id: unknown): number {
   return n;
 }
 
-/** Graph navigation, as every compiled-tier type inherited it. */
+/* Graph navigation, which customers and deals share. */
 class Navigable extends Entity {
   declare id: string;
 
   /**
    * Who/what this entity is connected to, related to, or works with in the knowledge graph. Inherited by every pack type, so a new type is graph- navigable for free. Walks outward `hops` (1–3, default 1); optionally filter relationship types (CSV) and cap with `limit`. Returns the connected nodes nearest-first; empty if this node isn't persisted yet.
    */
+  @Reads()
   async neighbors(args?: { hops?: number; relTypes?: string; limit?: number }): Promise<Neighbor[]> {
     return kg(this.gateway).neighbors({ id: this.id, ...(args ?? {}) });
   }

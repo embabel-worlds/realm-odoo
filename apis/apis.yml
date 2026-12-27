@@ -15,3 +15,27 @@
   type: openapi
   auth: bearer
   token-env: ODOO_API_KEY
+  # Every operation of the spec. JSON-2 is POST throughout, so a search is one too: listed here and
+  # not in write-operation-ids it counts as a read, and a method declared @Reads() may use the
+  # producers that call it. A new operation goes in one list or the other.
+  operation-ids:
+    - leadsSearchRead
+    - partnersSearchRead
+    - ordersSearchRead
+    - invoicesSearchRead
+    - fieldsGet
+    - messagesSearchRead
+    - calendarSearchRead
+    - activitySearchRead
+    - invoicesSearchCount
+    - invoicesReadGroup
+    - ordersReadGroup
+    - partnersSearchCount
+    - leadsSearchCount
+    - leadsReadGroup
+  write-operation-ids:
+    - partnerMessagePost
+    - calendarEventCreate
+    - leadWrite
+    - partnerActivitySchedule
+    - leadActivitySchedule

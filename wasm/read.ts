@@ -16,18 +16,22 @@ interface QueryResult {
 
 interface RealmGateway {
   realm: { query(args: { cypher: string; params?: Record<string, unknown> }): Promise<QueryResult> };
-  views: Record<string, (args: Record<string, unknown>) => Promise<QueryResult>>;
 }
 
-/* The engine's words for an answer that is missing records, as opposed to advice about a query. */
+/* The engine's words for an answer that is missing records, or a value on one, as opposed to advice about a query. */
 const INCOMPLETE =
-  /^(PRODUCER_ERROR|PARTIAL_RESULT|INCOMPLETE_\w+|TOO_EXPENSIVE|MATERIALIZATION_FAILED|FILTER_STARVED|NEEDS_FILTER|LOOKUP_FAULT|UNMET_DEMAND|UNAVAILABLE|SOURCE_UNREADABLE|SOURCE_UNANSWERED|FAILED):/;
+  /^(PRODUCER_ERROR|PARTIAL_RESULT|INCOMPLETE_\w+|TOO_EXPENSIVE|MATERIALIZATION_FAILED|FILTER_STARVED|NEEDS_FILTER|LOOKUP_FAULT|UNMET_DEMAND|UNAVAILABLE|SOURCE_UNREADABLE|SOURCE_UNANSWERED|FILTER_REJECTED|COMPUTE_FAILED|UNLINKED_CHILDREN|REDUCTION_FAILED|FIELDS_WITHHELD|PROPERTY_NOT_STORED|COMPARED_PROPERTY_ABSENT|FAILED):/;
 
 /** Every statement a method sends ends in this, the most rows a realm's own read may return. */
 export const CAP = 512;
 
+/* Said when the source holds no such record. Beside no rows it is the answer: a partner with nothing
+   scheduled, say. Beside rows, something they lead to is missing, and that is a gap. */
+const NOT_FOUND = /^PARTIAL_RESULT: NOT_FOUND\b/;
+
 function complete(result: QueryResult, what: string): Row[] {
-  const problems = (result?.warnings ?? []).map(String).filter((w) => INCOMPLETE.test(w));
+  const none = (result?.rows ?? []).length === 0;
+  const problems = (result?.warnings ?? []).map(String).filter((w) => INCOMPLETE.test(w) && !(none && NOT_FOUND.test(w)));
   if (problems.length > 0) throw new Error(`${what} could not be read in full, so no answer is given: ${problems.join(" | ")}`);
   return result?.rows ?? [];
 }
@@ -45,7 +49,17 @@ export function uncapped(rows: Row[], what: string): Row[] {
 
 export const text = (v: unknown): string | null => (v === null || v === undefined || v === false || String(v).trim() === "" ? null : String(v).trim());
 export const num = (v: unknown): number | null => (v === null || v === undefined || v === false || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
-export const money = (v: number): number => Math.round(v * 100) / 100;
+export const yes = (v: unknown): boolean => v === true || v === "true";
+/* Clears what adding floats leaves behind (0.1 + 0.2). Six places, not two: Odoo sends an amount in its
+   currency's own units and places, and some have three (KWD) or none (JPY). */
+export const money = (v: number): number => Math.round(v * 1e6) / 1e6;
+
+/** An amount a figure is built on. One that was not read is refused: it is not zero. */
+export function amount(v: unknown, what: string): number {
+  const n = num(v);
+  if (n === null) throw new Error(`no ${what} was read, so no figure is given`);
+  return n;
+}
 
 /** The asOf argument as YYYY-MM-DD, or today's UTC day. */
 export function asOfDay(asOf: unknown): string {

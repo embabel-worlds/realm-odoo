@@ -20,42 +20,50 @@ the questions people ask about a record, and keep the rules behind those answers
   still good standing, and the amount is reported as outstanding. The answer carries its reasons.
 - `exposure()` says what the business has riding on the partner, in each currency: what it owes
   us, plus the open pipeline at face value and weighted (expected revenue times probability).
-  These are the same figures OdooAccountSnapshot shows, kept per currency.
+  These are the same figures OdooAccountSnapshot shows, kept per currency: unqualified leads and
+  archived deals are not in the pipeline, and credit notes are not deducted.
 - `attention({asOf})` says whether anybody has picked the account up. The vocabulary's rule for
   FollowUp is that an account with a follow-up has been picked up and one with none has not.
-  Activities on the partner and on its deals both count. Overdue activities are those due before
-  asOf. Done activities leave Odoo, so every activity found is still to do.
+  Activities on the partner and on its deals and leads count, whatever their status. Overdue
+  activities are those due before asOf. A done activity that Odoo kept (archived) does not count.
 - `group()` gives the company's parent and the companies filed directly beneath it, one level
-  each way. A group is itself a concept the business uses.
+  each way. A group is itself a concept the business uses. Archived companies are in it, marked.
 
 **OdooLead**, for a deal owner and their manager:
 
 - `isSlipping({asOf})` shadows the vocabulary's version with Odoo's own detail. An open deal whose
   expected close date (date_deadline) has passed has slipped. The method adds the facts a manager
-  judges staleness by: the stage, the days since it last changed stage, and the days since the
-  last note in its chatter. No staleness threshold is declared, so none is applied.
+  judges staleness by: the stage, the days since it last changed stage, and the days since a person
+  last wrote in its chatter. No staleness threshold is declared, so none is applied.
 - `customerStanding({asOf})` gives the standing of the deal's customer, by the same rule as
   OdooCustomer.standing. Selling more to a customer in arrears should be a decision someone makes
-  knowingly. It is the question OdooPipelineReceivables answers for a whole stage.
-- `weighted()` comes from the vocabulary.
+  knowingly. It is the question OdooPipelineReceivables answers for a whole stage. A deal with no
+  customer has no standing to give, so it is refused.
 
 **OdooInvoice**, for collections:
 
 - `isOverdue({asOf})` applies the type's own rule ("overdue means due before today") and gives the
-  days overdue and the amount still owed, as money.
+  days overdue and the amount still owed, as money. Only a posted customer invoice with something
+  left to pay is owed to us. A draft, a paid invoice, a credit note or a supplier's bill is never
+  overdue, and `reason` says which it is.
 
-Writes are left out. Changing a deal, posting a note or booking a meeting stays with the realm's
-write operations, where each call can be approved.
+The doors leave nothing out, so every statement says which records it means, in the words the
+realm's views use. Every method above is declared `@Reads()`: the host runs it with writes refused,
+and a customer, deal or invoice it is called on is not read again after it.
 
 Value objects: `Money` is `{ amount, currency }`, and a set of them is one per currency, never
 added across currencies. A `Standing` is `{ standing, reasons, … }`. Invoice and activity dates are
 business days, and chatter dates are UTC. A method whose read did not complete throws, naming what
-failed, rather than answer from part of the data.
+failed, rather than answer from part of the data. So does one missing an amount, a
+probability or a status it needs, one whose record is not in Odoo, and one whose
+record names another (a deal's customer, a company's parent) that could not be read.
 
-## Carried over unchanged
+## Commands
 
-The realm's compiled bundle (src/api/, dist/) already gives its types commands, and `neighbors()` on
-every type. A realm.ts realm builds its types from wasm/handlers.ts instead of that bundle, so
-`wasm/commands.ts` carries the same commands over: same names, arguments and doc comments, calling
-the same write operations. With it, these types keep every method they had and gain the ones above.
-None of these commands is called while the methods are verified.
+`wasm/commands.ts` holds what can be done to a customer (`addNote`, `scheduleFollowUp`, `bookCall`) and to
+a deal (`scheduleFollowUp`, `update`), and `neighbors()`, which both have. Each command calls one of the
+realm's write operations. `neighbors()` only reads, and says so.
+
+The ones that write don't work yet: Worlds refuses them before anything is sent. Use the operations
+`partnerMessagePost`, `partnerActivitySchedule`, `calendarEventCreate`, `leadActivitySchedule` and
+`leadWrite` instead; the README says why.

@@ -11,15 +11,21 @@ Every per-company and per-deal question is a method. Do two things, in one `code
 
 ```js
 const q = async (cypher, params) => (await gateway.kg.query({ cypher, params })).rows;
-const [{ c }] = await q(
-  "MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE toLower(c.name) CONTAINS toLower($n) RETURN c LIMIT 5",
-  { n: "initech" });            // an OdooCustomer: c.id, c.name, and its methods
-const [{ l }] = await q(
-  "MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE toLower(l.title) CONTAINS toLower($t) RETURN l LIMIT 5",
-  { t: "renewal" });            // an OdooLead (a deal): l.id, l.title, and its methods
+const companies = await q(
+  "MATCH (b:OdooBook {scope:'all'})-[:HAS_COMPANY]->(c:OdooCustomer) WHERE c.name = $n RETURN c",
+  { n: "Initech Ltd" });          // OdooCustomers: c.id, c.name, c.archived, and their methods
+const deals = await q(
+  "MATCH (b:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.type = 'opportunity' AND l.title = $t RETURN l",
+  { t: "Initech renewal" });      // OdooLeads (deals): l.id, l.title, l.status, and their methods
 ```
 
-More than one row: choose the exact name or say which. No rows: say it is not in the CRM.
+- The name is matched **exactly**, capitals and all. A name that differs by a legal suffix, a prefix or a code ("Initech", "Initech Inc") is a **different company**: never call its methods, or report its figures, as the one asked about.
+- No rows: this query compares capitals, spaces and punctuation too, so the company may be there under another spelling. Run `view_run` `OdooFindCompany` with `{ name, similar: true }` before saying anything. A name in `similarCompany` that differs only in those: ask the person whether they mean it. None: say that no company has that name.
+- No deal with that title: the same holds. List the company's deals (below), or say that no deal has exactly that title.
+- Only part of the name known: `view_run` `OdooFindCompany` with `{ name, similar: true }`. Similar names come in `similarCompany`, with no id and no figures. Ask the person which they meant, then use that name.
+- More than one row: companies can share a name, and deals a title. Say which (by `id`) you mean.
+- By id: `WHERE c.id = '42'`, quoted.
+- A deal known only by its company: `view_run` `OdooCompanyDeals` with `{ company }` lists them, each with its `leadId`.
 
 ## 2. Call its methods
 
@@ -27,15 +33,18 @@ More than one row: choose the exact name or say which. No rows: say it is not in
 |---|---|---|
 | "Is X paying? in arrears? since when?" | `await c.standing()` | good / in-arrears, how much per currency, `since` |
 | "What do we have riding on X?" | `await c.exposure()` | `owed`, `openPipeline`, `weightedPipeline` per currency, counts |
-| "Has anybody picked X up? any follow-ups?" | `await c.attention()` | follow-ups to do on the company and its deals, overdue ones |
-| "Who is X's parent? its subsidiaries?" | `await c.group()` | parent (null at the top) and direct subsidiaries |
+| "Has anybody picked X up? any follow-ups?" | `await c.attention()` | `pickedUp`, the follow-ups still to do on the company and its deals, overdue ones |
+| "Who is X's parent? its subsidiaries?" | `await c.group()` | `parent` (null at the top) and direct `subsidiaries`, archived ones marked |
 | "Is deal D slipping?" | `await l.isSlipping()` | `slipping`, `daysPastExpectedClose`, stage and days in stage |
-| "Are we selling to a customer who hasn't paid?" | `await l.customerStanding()` | the deal's customer's standing |
-| "D's weighted value?" | `await l.weighted()` | amount × probability beside the amount |
+| "Are we selling to a customer who hasn't paid?" | `await l.customerStanding()` | the deal's customer's standing; refused when the deal has no customer |
+| "D's weighted value?" | read `l.amount`, `l.probability` and `l.currency` | no method: amount × probability, a fraction 0 to 1 |
+| "Is invoice N overdue?" | find `(b:OdooBook {scope:'all'})-[:HAS_ANY_INVOICE]->(i:OdooInvoice) WHERE i.name = $n`, then `await i.isOverdue()` | `overdue`, `daysOverdue`, `owed`, `reason`; never overdue unless it is still owed to us |
 
 Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today.
 
 ## Rules
 
 - Money stays per currency. Read figures from the methods; do not recompute.
+- A method that cannot read everything it needs is refused, and the refusal may not say why: a record that isn't there, a source that failed, or more than 511 invoices or deals. Say that it could not be answered; `OdooAccountSnapshot` gives one company's totals whatever their number.
 - Questions across the whole CRM (pipeline totals, rankings) are the realm's views (`view_run`).
+- `c.addNote(...)`, `c.scheduleFollowUp(...)`, `c.bookCall(...)`, `l.scheduleFollowUp(...)` and `l.update(...)` don't work yet: they are refused before anything is sent. The operations are `partnerMessagePost`, `partnerActivitySchedule`, `calendarEventCreate`, `leadActivitySchedule` and `leadWrite`. Without `context: {no_mail_to_attendees: true}`, `calendarEventCreate` emails the attendees; ask a person before it, and before overwriting a deal.

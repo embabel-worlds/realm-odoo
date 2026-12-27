@@ -65,12 +65,21 @@ its Odoo record, and ships the tests that prove the numbers.
   and the `<x>Id` linking convention: names jump to cards or open the record in Odoo. The
   intelligence views land here too: meeting briefings above the cards, triage and sentiment
   pills on each open deal — arriving after the figures, never delaying them.
+- `realm.ts` — says that the classes in `wasm/` are this realm's types, and carries the realm's name,
+  version and description, which must match `realm.yml`. Everything else stays in the folders above.
+- `wasm/` — the methods on a customer, a deal and an invoice, in TypeScript. Worlds builds them to
+  WebAssembly when the realm is installed, so no built file is kept here. `wasm/METHODS.md` says what
+  each answers and why.
+- `skills/odoo-accounts/` — tells an agent how to find one company or deal exactly, and which method
+  answers which question.
 - `skills/odoo-extension/` — teaches a coding agent to extend this realm for a customer's
   custom modules by reading `fields_get` through the realm's own API.
 - `tests/` — `questions.yml` (the natural-language battery; money and counts assert
   `matchesView`, reconciling the NL answer against the curated view) and `verify.sh`
   (ground truth from Odoo directly → traversals → views → battery, exact equality, one
-  command). Add every question that ever disappoints you; each becomes permanent.
+  command). Add every question that ever disappoints you; each becomes permanent. `tests/*.test.ts`
+  and `tests/methods/` are unit tests of the methods and of the declarations around them:
+  `npm test`. They need no Odoo.
 
 ## Setup
 
@@ -111,36 +120,48 @@ only and calling no model:
 
 ## Working on what you find
 
-A customer or a deal found by a query can be worked on where it is found. `OdooCustomer` and
-`OdooLead` carry methods, written in TypeScript in `src/api/`:
+A customer, a deal or an invoice found by a query can be worked on where it is found: the types carry
+methods, written in TypeScript in `wasm/`.
 
 | Type | Method | Does |
 |---|---|---|
-| `OdooCustomer` | `addNote(text)` | an internal note in the customer's history; nobody is emailed |
+| `OdooCustomer` | `standing({asOf?})` | says whether it is in good standing or in arrears, since when and why, with what it owes per currency |
+| | `exposure()` | what it owes and its open pipeline, plain and weighted, per currency |
+| | `attention({asOf?})` | whether anybody has picked it up: what is scheduled on it and its deals, and what is overdue |
+| | `group()` | its parent company and the companies directly beneath it |
+| | `addNote(text)` | an internal note in the customer's history; nobody is emailed |
 | | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a date |
 | | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer; no invitation unless asked |
-| `OdooLead` | `scheduleFollowUp(...)` | the same, on a deal |
+| `OdooLead` | `isSlipping({asOf?})` | says whether an open deal is past its expected close date, with its stage and how long it has been quiet |
+| | `customerStanding({asOf?})` | the standing of the deal's customer |
+| | `scheduleFollowUp(...)` | the same, on a deal |
 | | `update(fields)` | overwrites fields on the deal |
+| `OdooInvoice` | `isOverdue({asOf?})` | says whether it is still owed to us and past its due date, and by how long |
 
 ```js
 const { rows } = await gateway.cypher.query({ cypher: `
   MATCH (b:OdooBook)-[:HAS_CUSTOMER]->(c:OdooCustomer) WHERE c.name = $name RETURN c`, params: { name } });
-state.set("customer", rows[0].c);                       // bound with its type's methods
+state.set("acme", rows[0].c);                       // bound with its type's methods
 const acme = state.get("acme");
-await acme.addNote("Second failed payment this month; chasing.");
-await acme.bookCall({ title: "Payment review", start: "2026-10-20T15:00:00" });
+await acme.standing();
+await acme.attention();
 ```
 
 Read with `gateway.cypher.query`, whose rows keep their type; `gateway.kg.query` returns plain
-rows for answering questions. Each method calls exactly one of the write verbs below, so what can
-change in Odoo is what `apis/odoo-json2.json` declares. To change a method: edit `src/api/`,
-`npm test`, `npm run build`, and commit `dist/` with it.
+rows for answering questions. To change a method: edit `wasm/`, run `npm run typecheck` and `npm test`,
+then refresh the realm (`realm_refresh`), which builds it again. All but `addNote`,
+`scheduleFollowUp`, `bookCall` and `update` only read, and are declared `@Reads()`, so Worlds runs
+them with writes refused.
 
-Each file in `src/api/` is a gateway namespace named after it: `odoo-customer.ts` is
-`odoo_customer`, `odoo-lead.ts` is `odoo_lead`. The `odoo_` is not decoration. A namespace that
-two installed realms both contribute is withdrawn from both, so a plain `customer` would lose
-these methods whenever another realm with a `customer` (a billing realm, say) is installed
-beside this one. A new file keeps the prefix.
+**The four that write don't work yet.** Worlds refuses them before anything is sent, because this realm
+doesn't declare Odoo's API in the form Worlds needs before a method may call it. Until it does, call
+the write operations themselves, listed below. Each method calls exactly one of them, so what can
+change in Odoo is what `apis/odoo-json2.json` declares.
+
+Each class is a gateway namespace named after it in lower case: `odoocustomer`, `odoolead`,
+`odooinvoice`. The `Odoo` is not decoration. A namespace that two installed realms both contribute is
+withdrawn from both, so a plain `Customer` would lose these methods whenever another realm with one (a
+billing realm, say) is installed beside this one. A new class keeps the prefix.
 
 ## Honest ledger
 
