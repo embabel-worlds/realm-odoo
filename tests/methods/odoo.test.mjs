@@ -101,6 +101,8 @@ test("an open deal past its deadline is slipping, with stage and chatter facts",
   const won = stubGateway([["HAS_MESSAGE", { rows: [{ status: "won", closeOn: "2026-01-01" }] }]]);
   assert.equal((await instance(OdooLead, { id: "7" }, won).isSlipping({ asOf: "2026-06-27" })).slipping, false);
   assertOwnReads(g);
+  // closeOn is the day a decided deal was decided, so it is not the day it was expected to close.
+  assert.match(g.sent[0].cypher, /l\.date_deadline AS closeOn/);
   // The thread holds what Odoo logged itself too, and a stage change is not a note.
   assert.match(g.sent[0].cypher, /m\.writtenBy = 'person'/);
   await assert.rejects(() => instance(OdooLead, { id: "7" }, stubGateway([["HAS_MESSAGE", { rows: [] }]])).isSlipping(), /deal 7 is not in Odoo/);
@@ -246,6 +248,21 @@ test("only a posted customer invoice with something left to pay is owed to us", 
   assert.equal((await ask({ invoice_date_due: "2026-06-27" })).overdue, false);
   assert.equal((await ask({ invoice_date_due: null, state: "draft" })).overdue, false);
   for (const field of ["move_type", "state", "amount_residual"]) await assert.rejects(() => ask({ [field]: undefined }), /returns the whole invoice/, field);
+});
+
+test("an invoice nothing is owed on is answered without the fields that cannot change that", async () => {
+  const ask = (self) => instance(OdooInvoice, { name: "INV/1", ...self }, stubGateway([])).isOverdue({ asOf: "2026-06-27" });
+  for (const [self, reason] of [
+    [{ move_type: "out_refund", state: "posted" }, /not a customer invoice \(out_refund\)/], [{ move_type: "in_invoice" }, /not a customer invoice \(in_invoice\)/],
+    [{ move_type: "out_invoice", state: "draft" }, /not posted \(draft\)/], [{ state: "cancel", amount_residual: 5 }, /not posted \(cancel\)/],
+  ]) {
+    const i = await ask(self);
+    assert.deepEqual([i.overdue, i.daysOverdue, i.owed.amount], [false, 0, 0], JSON.stringify(self));
+    assert.match(i.reason, reason);
+  }
+  // Paid or not, what it is has to be known first.
+  await assert.rejects(() => ask({ move_type: "out_invoice", amount_residual: 0 }), /returns the whole invoice/);
+  await assert.rejects(() => ask({ move_type: "loan", state: "posted", amount_residual: 0 }), /is not one this method knows/);
 });
 
 test("an invoice is overdue once its due date is before asOf", async () => {

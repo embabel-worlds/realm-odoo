@@ -33,6 +33,8 @@ const ACTIVITY = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ACTIVITY]->(a:OdooAc
 const OWED = "i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0";
 /* A deal, as every view says it, and not an unqualified lead. */
 const OPPORTUNITY = "l.type = 'opportunity'";
+/* Odoo's other kinds of account.move. */
+const NOT_CUSTOMER_INVOICES = ["entry", "out_refund", "in_invoice", "in_refund", "out_receipt", "in_receipt"];
 const ACTIVITY_COLUMNS = `a.id AS id, a.title AS title, a.kind AS kind, a.dueOn AS dueOn, a.ownerName AS owner,
   a.res_id AS recordId, a.res_name AS recordName`;
 const INVOICE_COLUMNS = `i.id AS id, i.name AS number, i.currency AS currency, i.amount_residual AS owed,
@@ -261,8 +263,8 @@ export class OdooLead extends OdooLeadCommands {
   declare title: string;
 
   /**
-   * Whether this deal has slipped: an open deal whose expected close date (closeOn, Odoo's
-   * date_deadline while open) is before asOf (YYYY-MM-DD, today's UTC day when left out) has, by
+   * Whether this deal has slipped: an open deal whose expected close date (Odoo's
+   * date_deadline) is before asOf (YYYY-MM-DD, today's UTC day when left out) has, by
    * daysPastExpectedClose. Beside it, the facts a manager judges staleness by, with no threshold
    * applied since none is declared: the stage, daysInStage since Odoo last moved it, and
    * daysSinceLastNote since the newest note or email a person wrote in its chatter (null when there
@@ -273,7 +275,7 @@ export class OdooLead extends OdooLeadCommands {
     const asOf = asOfDay(args?.asOf);
     const rows = await read(this.gateway, "this deal",
       `${DEAL} OPTIONAL MATCH (l:OdooLead)-[:HAS_MESSAGE]->(m:OdooMessage) WHERE m.writtenBy = 'person'
-       RETURN l.title AS title, l.status AS status, l.closeOn AS closeOn, l.stage AS stage,
+       RETURN l.title AS title, l.status AS status, l.date_deadline AS closeOn, l.stage AS stage,
               l.date_last_stage_update AS stageSince, max(m.date) AS lastNoteAt LIMIT ${CAP}`, { id: ids(this.id).text });
     if (rows.length === 0) throw new Error(`deal ${this.id} is not in Odoo`);
     const d = rows[0];
@@ -352,13 +354,15 @@ export class OdooInvoice extends Entity {
     const kind = text(this.move_type);
     const state = text(this.state);
     const residual = num(this.amount_residual);
-    if (kind === null || state === null || residual === null) {
+    /* Either of these settles it, whatever else was not read. */
+    let why = kind !== null && NOT_CUSTOMER_INVOICES.includes(kind) ? `it is not a customer invoice (${kind})` : state === "draft" || state === "cancel" ? `it is not posted (${state})` : null;
+    if (why === null && (kind === null || state === null || residual === null)) {
       throw new Error(`cannot say whether ${text(this.name) ?? "this invoice"} is overdue: the object lacks its move_type, state or amount_residual; find it with a query that returns the whole invoice`);
     }
-    if (!["draft", "posted", "cancel"].includes(state) || !["entry", "out_invoice", "out_refund", "in_invoice", "in_refund", "out_receipt", "in_receipt"].includes(kind)) {
+    if (why === null && (kind !== "out_invoice" || state !== "posted")) {
       throw new Error(`cannot say whether ${text(this.name) ?? "this invoice"} is overdue: Odoo's move_type ${kind} or state ${state} is not one this method knows`);
     }
-    const why = kind !== "out_invoice" ? `it is not a customer invoice (${kind})` : state !== "posted" ? `it is not posted (${state})` : residual <= 0 ? "it is fully paid" : null;
+    if (why === null && Number(residual) <= 0) why = "it is fully paid";
     /* Odoo dates every invoice it posts, so one still owed without a due date was not read. A draft may have none. */
     const dueOn = why === null ? day(this.invoice_date_due, `due date on ${text(this.name) ?? "this invoice"}`) : text(this.invoice_date_due)?.slice(0, 10) ?? null;
     const late = why === null && dueOn !== null ? daysBetween(dueOn, asOf) : 0;
@@ -367,7 +371,7 @@ export class OdooInvoice extends Entity {
       overdue: late > 0,
       daysOverdue: Math.max(0, late),
       dueOn,
-      owed: { amount: why === null ? money(residual) : 0, currency: why === null ? currencyOf(this.currency, text(this.name) ?? "this invoice") : text(this.currency) },
+      owed: { amount: why === null ? money(Number(residual)) : 0, currency: why === null ? currencyOf(this.currency, text(this.name) ?? "this invoice") : text(this.currency) },
       reason: why !== null ? `nothing is owed to us on it: ${why}` : late > 0 ? `still owed, ${late} day${late === 1 ? "" : "s"} past its due date, ${dueOn}`
         : `still owed, due on ${dueOn}`,
       asOf,
