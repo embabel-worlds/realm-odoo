@@ -205,6 +205,41 @@ test("a date, flag, status or currency that was not read, or is not one we know,
   for (const over of [{ state: "held" }, { move_type: "loan" }]) await assert.rejects(() => one(over), /is not one this method knows/);
 });
 
+test("a decided or archived deal never slips, an open one not on its day, and what was not read stays unknown", async () => {
+  const ask = (row) => instance(OdooLead, { id: "7" }, stubGateway([["MATCH", { rows: [row] }]])).isSlipping({ asOf: "2026-06-27" });
+  for (const status of ["won", "lost", "archived"]) {
+    const s = await ask({ status, closeOn: "2026-01-01" });
+    assert.deepEqual([s.slipping, s.daysPastExpectedClose, s.expectedCloseOn, s.stage, s.daysInStage, s.daysSinceLastNote], [false, 0, "2026-01-01", null, null, null], status);
+  }
+  assert.equal((await ask({ status: "open", closeOn: "2026-06-27" })).slipping, false);
+  assert.equal((await ask({ status: "open", closeOn: "2026-06-26" })).slipping, true);
+});
+
+test("group says which company is archived, and names the parent", async () => {
+  const up = { companyId: "42", company: "Acme", active: false, filedUnder: "1", parentId: "1", parent: "Top", parentActive: false };
+  const ask = (over) => instance(OdooCustomer, { id: "42" }, stubGateway([["SUBSIDIARY_OF", { rows: [{ ...up, ...over }] }], ["HAS_SUBSIDIARY]", { rows: [] }]])).group();
+  const r = await ask({});
+  assert.deepEqual([r.company, r.parent], [{ id: "42", name: "Acme", website: null, archived: true }, { id: "1", name: "Top", archived: true }]);
+  const live = await ask({ active: true, parentActive: true });
+  assert.deepEqual([live.company.archived, live.parent.archived], [false, false]);
+});
+
+test("a follow-up due on asOf is not overdue, and one without a title still counts", async () => {
+  const g = stubGateway([["a.res_model = 'res.partner'", { rows: [{ id: "5", dueOn: "2026-06-27" }] }], ["RETURN l.id AS id", { rows: [{ id: null }] }]]);
+  const a = await instance(OdooCustomer, { id: "42" }, g).attention({ asOf: "2026-06-27" });
+  assert.deepEqual([a.openFollowUps, a.overdueFollowUps, a.next.title], [1, 0, null]);
+});
+
+test("the pipeline is weighted within each currency, and invoices and deals are counted apart", async () => {
+  const g = stubGateway([
+    ["HAS_ANY_INVOICE", { rows: [{ id: "1", currency: "USD", owed: 10 }] }],
+    ["HAS_OPPORTUNITY", { rows: [{ id: "1", currency: "USD", amount: 1000, probability: 0.25 }, { id: "2", currency: "EUR", amount: 100, probability: 0.5 }] }],
+  ]);
+  const e = await instance(OdooCustomer, { id: "42" }, g).exposure();
+  assert.deepEqual(e.weightedPipeline, [{ amount: 250, currency: "USD" }, { amount: 50, currency: "EUR" }]);
+  assert.deepEqual([e.unpaidInvoices, e.openDeals], [1, 2]);
+});
+
 test("no answer from a read that failed or was cut short", async () => {
   const methods = [...["standing", "exposure", "attention", "group"].map((m) => [OdooCustomer, m]), ...["isSlipping", "customerStanding"].map((m) => [OdooLead, m])];
   const row = { id: "1", customerId: "1", foundId: "1", companyId: "1", active: true };
@@ -254,6 +289,7 @@ test("an invoice nothing is owed on is answered without the fields that cannot c
   const ask = (self) => instance(OdooInvoice, { name: "INV/1", ...self }, stubGateway([])).isOverdue({ asOf: "2026-06-27" });
   for (const [self, reason] of [
     [{ move_type: "out_refund", state: "posted" }, /not a customer invoice \(out_refund\)/], [{ move_type: "in_invoice" }, /not a customer invoice \(in_invoice\)/],
+    ...["entry", "in_refund", "out_receipt", "in_receipt"].map((move_type) => [{ move_type, state: "posted" }, /not a customer invoice/]),
     [{ move_type: "out_invoice", state: "draft" }, /not posted \(draft\)/], [{ state: "cancel", amount_residual: 5 }, /not posted \(cancel\)/],
   ]) {
     const i = await ask(self);
