@@ -14,10 +14,10 @@ class OdooCustomer extends runtime_types_1.Entity {
     name;
     email;
     website;
-    /** Add an internal note to the customer's history. The customer never sees it; nobody is emailed. */
+    /** Add an internal note to the customer's history. It is for colleagues, and Odoo doesn't email it to the customer. */
     async addNote(text) {
         const r = await this.gateway.odoo.partnerMessagePost({
-            ids: [(0, odoo_1.odooId)(this.id)], body: text, message_type: "comment", subtype_xmlid: "mail.mt_note",
+            ids: [(0, odoo_1.odooId)(this.id)], body: text, message_type: "comment",
         });
         return Array.isArray(r) ? r[0] : r;
     }
