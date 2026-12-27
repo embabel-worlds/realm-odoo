@@ -79,8 +79,8 @@ its Odoo record, and ships the tests that prove the numbers.
   `matchesView`, reconciling the NL answer against the curated view) and `verify.sh`
   (ground truth from Odoo directly → traversals → views → battery, exact equality, one
   command). Add every question that ever disappoints you; each becomes permanent. `tests/*.test.ts`
-  and `tests/methods/` are unit tests of the methods and of the declarations around them:
-  `npm test`. They need no Odoo.
+  and `tests/methods/` are unit tests of the methods, of the declarations around them and of
+  `verify-writes.sh`: `npm test`. They need no Odoo.
 
 ## Setup
 
@@ -100,6 +100,23 @@ its Odoo record, and ships the tests that prove the numbers.
    `CustomerAccount.sourceUrl` filled from it, open the record only if it is right.
 5. Install by reference from the appliance's realms mount (`install_realm_from_path`), then
    `realm_refresh` after edits.
+
+## Updating from before 0.4.0
+
+- Put your Odoo's address in `apis/odoo-writes.json` too, a new file. Until then everything written goes to the demo
+  address.
+- Set `ODOO_API_KEY` again under Settings → Keys, or install the realm again: an update connects no key to the new
+  credential. Until then a note or a follow-up fails, `bookCall` and `update` still ask but the request fails once
+  approved, and nothing is sent. Reading goes on as before.
+- `odoo_partnerMessagePost`, `odoo_partnerActivitySchedule`, `odoo_leadActivitySchedule`, `odoo_calendarEventCreate` and
+  `odoo_leadWrite` are gone, and a routine that calls one fails. Use the methods, which take only what the table below
+  lists: a follow-up is assigned in Odoo, and `assigneeUserId` is refused.
+- An agent's authority has to name the methods instead: `odoocustomer_OdooCustomer_addNote`,
+  `odoocustomer_OdooCustomer_scheduleFollowUp`, `odoocustomer_OdooCustomer_bookCall`,
+  `odoolead_OdooLead_scheduleFollowUp` and `odoolead_OdooLead_update`. The old names cover nothing now, and the agent's
+  default applies: one that was to ask before a note or a follow-up, or never to add one, adds it at once if its
+  default is `act`.
+- An agent whose `reach` lists `odoo` needs `odoocustomer` and `odoolead` too.
 
 ## Verify before anyone asks it anything
 
@@ -218,11 +235,11 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   `realm.ts` declares and that isn't named after the realm.
 
   These don't ask:
-  - `partnerMessagePost`: an internal note on a customer, in plain text. It is for colleagues, and Odoo doesn't email it to
-    the customer: the operation takes no subtype, and without one Odoo makes it an internal note.
+  - `partnerMessagePost`: an internal note on a customer, in plain text. The operation takes no subtype, and without one
+    Odoo makes it an internal note.
   - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
     a day. Odoo emails whoever a follow-up is assigned to, a customer's portal login included, so it takes no
-    assignee: a person assigns it in Odoo. If the to-do or call activity type has a default user in Odoo, it is theirs.
+    assignee: a person assigns it in Odoo.
 
   These say `approval: always`: the owner is asked before every one, whoever calls the method and whatever they may do
   otherwise:
@@ -236,26 +253,9 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   identify a repeat; an observing agent is refused every one. The API also lists Odoo's health check, because an API
   that writes has to list a read.
 
-  **Only the methods can call them.** A method sends only the fields named here, and reads from Odoo what a request
-  tells the owner about the customer or the deal; Odoo's own fields are ids, which don't. Worlds keeps an API that names a
+  **Only the methods can call them.** A method sends only the fields named here. Worlds keeps an API that names a
   `credential` and no `token-env` to the realm's own code, so `odoowrites` names one. Worlds may warn that
   `credentials.yml` in `realm.ts` isn't loaded. The methods do use the credential.
-
-  **Updating from before 0.4.0:**
-  - Put your Odoo's address in `apis/odoo-writes.json` too, a new file. Until then everything written goes to the demo
-    address.
-  - Set `ODOO_API_KEY` again under Settings → Keys, or install the realm again: an update connects no key to the new
-    credential. Until then a note or a follow-up fails, `bookCall` and `update` still ask but the request fails once
-    approved, and nothing is sent. Reading goes on as before.
-  - `odoo_partnerMessagePost`, `odoo_partnerActivitySchedule`, `odoo_leadActivitySchedule`, `odoo_calendarEventCreate` and
-    `odoo_leadWrite` are gone, and a routine that calls one fails. Use the methods, which take only what the table above
-    lists: a follow-up is assigned in Odoo, and `assigneeUserId` is refused.
-  - An agent's authority has to name the methods instead: `odoocustomer_OdooCustomer_addNote`,
-    `odoocustomer_OdooCustomer_scheduleFollowUp`, `odoocustomer_OdooCustomer_bookCall`,
-    `odoolead_OdooLead_scheduleFollowUp` and `odoolead_OdooLead_update`. The old names cover nothing now, and the agent's
-    default applies: one that was to ask before a note or a follow-up, or never to add one, adds it at once if its
-    default is `act`.
-  - An agent whose `reach` lists `odoo` needs `odoocustomer` and `odoolead` too.
 
   **Who wrote it.** Odoo shows all of it under the name of the user whose API key this realm has, and nothing says that
   an agent wrote it. Give the realm a key of a user of its own if readers should tell its notes from a person's.
@@ -273,7 +273,7 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   at a new stage does so here. The realm can't see those, so no request mentions them.
 
   `tests/verify-writes.sh` calls the methods that write through the appliance, reconciles the result
-  against Odoo, and undoes it; `verify.sh` runs it only with `VERIFY_WRITES=1`.
+  against Odoo, and undoes it, also when it stops half-way; `verify.sh` runs it only with `VERIFY_WRITES=1`.
 - **What a view leaves out is in its Cypher and its description.** Nothing is filtered in a producer's
   arguments without the caller being told. `tests/accuracy/verify_accuracy.py` holds every view to
   that: its rows against Odoo's, what it leaves out against what it says, and no hidden filter.

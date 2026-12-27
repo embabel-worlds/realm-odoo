@@ -34,6 +34,23 @@ approve() { req=$1; shift
 field() { python3 -c "import json,sys; d=json.load(sys.stdin); print($1)"; }
 
 TAG="verify-writes-$(date +%s)"
+BEFORE=
+# However the script ends: turns down a request of this run still waiting, deletes what carries its tag, and gives the
+# deal its title back.
+undo() {
+  status=$?; trap - EXIT; set +e
+  for REQUEST in $(curl -s "$APPLIANCE/api/v1/requests" "$@" | field "*[r['id'] for r in d if r['status'] == 'PENDING' and '$TAG' in r['args']]"); do
+    curl -s -X POST "$APPLIANCE/api/v1/requests/$REQUEST/decision" "$@" -H 'Content-Type: application/json' -d '{"decision":"reject","reason":"tests/verify-writes.sh stopped"}' >/dev/null
+  done
+  for TAGGED in "mail.message body" "mail.activity summary" "calendar.event name"; do
+    IDS=$(odoo "${TAGGED% *}" search "{\"domain\":[[\"${TAGGED#* }\",\"ilike\",\"$TAG\"]]}")
+    [ "$IDS" = "[]" ] || odoo "${TAGGED% *}" unlink "{\"ids\":$IDS}" >/dev/null
+  done
+  [ -z "$BEFORE" ] || odoo crm.lead write "{\"ids\":[$LEAD],\"vals\":{\"name\":$BEFORE}}" >/dev/null
+  exit $status
+}
+trap 'undo "$@"' EXIT
+trap 'exit 130' INT TERM HUP
 PARTNER=$(odoo res.partner search_read '{"domain":[["customer_rank",">",0],["is_company","=",true]],"fields":["id"],"order":"id","limit":1}' | field "d[0]['id']")
 LEAD=$(odoo crm.lead search_read '{"domain":[["type","=","opportunity"]],"fields":["id"],"order":"id","limit":1}' | field "d[0]['id']")
 echo "== writes against customer $PARTNER and opportunity $LEAD, tagged $TAG =="
@@ -71,18 +88,19 @@ check "no invitation was queued" "0" "$SENT"
 odoo calendar.event unlink "{\"ids\":[$EVT]}" >/dev/null
 
 echo "-- OdooLead.update: an overwrite, put back afterwards"
-priority() { odoo crm.lead search_read "{\"domain\":[[\"id\",\"=\",$LEAD]],\"fields\":[\"priority\"]}" | field "d[0]['priority']"; }
-BEFORE=$(priority)
-if [ "$BEFORE" = 3 ]; then NEW=2; else NEW=3; fi
-REQUEST=$(method OdooLead_update "{\"self\":{\"id\":\"$LEAD\"},\"args\":{\"priority\":\"$NEW\"}}" "$@" | field "d['result']['request']")
-WAITING=$(priority)
+# The title, as JSON. With the tag in it each run is a request of its own: Worlds answers a repeat with what became of the first.
+title() { odoo crm.lead search_read "{\"domain\":[[\"id\",\"=\",$LEAD]],\"fields\":[\"name\"]}" | field "json.dumps(d[0]['name'])"; }
+BEFORE=$(title)
+NEW=$(printf '%s' "$BEFORE" | field "json.dumps(d + ' $TAG')")
+REQUEST=$(method OdooLead_update "{\"self\":{\"id\":\"$LEAD\"},\"args\":{\"name\":$NEW}}" "$@" | field "d['result']['request']")
+WAITING=$(title)
 check "nothing is changed before the owner approves" "$BEFORE" "$WAITING"
 OK=$(approve "$REQUEST" "$@")
 check "write reported success" "true" "$OK"
-AFTER=$(priority)
+AFTER=$(title)
 check "deal carries the written value" "$NEW" "$AFTER"
-odoo crm.lead write "{\"ids\":[$LEAD],\"vals\":{\"priority\":\"$BEFORE\"}}" >/dev/null
-RESTORED=$(priority)
+odoo crm.lead write "{\"ids\":[$LEAD],\"vals\":{\"name\":$BEFORE}}" >/dev/null
+RESTORED=$(title)
 check "deal is back as it was" "$BEFORE" "$RESTORED"
 
 echo "-- nothing tagged is left behind"
