@@ -1,0 +1,208 @@
+{
+  "OdooCustomer.addNote": {
+    "input": {
+      "type": "string"
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "OdooCustomer.bookCall": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string"
+        },
+        "sendInvitation": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title",
+        "start"
+      ]
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "OdooCustomer.neighbors": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "hops": {
+          "type": "number"
+        },
+        "relTypes": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "number"
+          },
+          "relPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "hops"
+        ]
+      }
+    }
+  },
+  "OdooCustomer.scheduleFollowUp": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "assigneeUserId": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "call"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "due"
+      ]
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "OdooLead.neighbors": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "hops": {
+          "type": "number"
+        },
+        "relTypes": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "number"
+          },
+          "relPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "hops"
+        ]
+      }
+    }
+  },
+  "OdooLead.scheduleFollowUp": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "assigneeUserId": {
+          "type": "number"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "call"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "due"
+      ]
+    },
+    "output": {
+      "type": "number"
+    }
+  },
+  "OdooLead.update": {
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "output": {
+      "type": "boolean"
+    }
+  }
+}

@@ -15,3 +15,30 @@
   type: openapi
   auth: bearer
   token-env: ODOO_API_KEY
+  # Every operation of the spec. JSON-2 is POST throughout, so a search is one too. Under operation-ids is
+  # what a method declared @Reads() may use through a producer; anyone who may call this API may call those
+  # without asking. The other searches change nothing either, but no such method needs them, so they stay
+  # with the writes and ask as before. An operation in neither list is not offered.
+  operation-ids:
+    - partnersSearchRead
+    - invoicesSearchRead
+    - leadsSearchRead
+    - messagesSearchRead
+    - activitySearchRead
+  write-operation-ids:
+    # Searches no @Reads() method uses.
+    - ordersSearchRead
+    - calendarSearchRead
+    - fieldsGet
+    - invoicesSearchCount
+    - invoicesReadGroup
+    - ordersReadGroup
+    - partnersSearchCount
+    - leadsSearchCount
+    - leadsReadGroup
+    # These change Odoo.
+    - partnerMessagePost
+    - calendarEventCreate
+    - leadWrite
+    - partnerActivitySchedule
+    - leadActivitySchedule

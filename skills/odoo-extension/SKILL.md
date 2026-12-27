@@ -43,7 +43,10 @@ become fifty calls. A to-many keyed door also declares `paging:` and `maxKeysPer
 prolific key fills the response and starves the rest of its chunk.
 
 New operations (a new model's `search_read`) are added to `apis/odoo-json2.json` as their own
-path — copy an existing one, change the model segment and operationId.
+path — copy an existing one, change the model segment and operationId — and to a list in
+`apis/apis.yml`: `operation-ids` for a search a `@Reads()` method's producer calls, which
+anyone who may call this API may then make without asking; `write-operation-ids` for any other, which asks
+first. An operation in neither list is not offered at all.
 
 **Declare the filters the domain can express (`pushdown:`).** A domain is a list of triples and no
 text template can build one, so use `argPath` + `clause`. `domain.-` APPENDS, which is what keeps
