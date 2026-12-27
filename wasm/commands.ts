@@ -1,17 +1,55 @@
 /*
  * What can be done to an Odoo customer or deal. The types in handlers.ts extend these classes. Each
- * command calls one of the realm's write operations in apis/odoo-json2.json.
+ * command calls one operation, of the API `odoorecords` for a note or a follow-up (apis/odoo-writes.json) or
+ * `odooasked` for a call or a change to a deal (apis/odoo-asked.json). realm.ts declares both. An operation's
+ * fields go under `body`.
+ *
+ * `bookCall` and `update` ask the owner every time, because their operations say `approval: always`. The
+ * host then answers the call at once with the request it made, not with Odoo's answer, so what a command
+ * returns says which of the two it is. The owner decides from the request alone, and an id says little,
+ * so these two put in `context`, where Odoo ignores what it doesn't know, what they read of the record.
+ * Nothing but these methods can call `odooasked`, so nobody else can write those words.
  */
 import { Entity, Reads } from "@embabel/realm-types";
+import { CAP, DEAL, PARTNER, num, read, text } from "./read.ts";
+import type { Row } from "./read.ts";
+
+/** What became of a command. */
+export interface Outcome {
+  /** Whether Odoo has it: false while it waits for the owner and after a no, and when that is `unknown`. */
+  sent: boolean;
+  /**
+   * `sent` when it went out now. Otherwise where the owner's answer stands: `pending`, `approved` (it was
+   * sent when they approved it, and not again now), `rejected`, or `unknown` (sent, and no
+   * answer came back, so look in Odoo). `unchanged`: the deal held these values already, so nobody was asked.
+   */
+  status: string;
+  /** The request in Approvals, when the owner was asked. */
+  request: string | null;
+  /** Where the request stands, in the host's words, or why nothing was sent. */
+  note: string | null;
+}
+
+/** What became of a note, a follow-up or a meeting. */
+export interface CreatedOutcome extends Outcome {
+  /** Odoo's id of it once it was sent, or null when it wasn't or its id is not known. */
+  id: number | null;
+}
+
+/** What became of a change to a deal. */
+export interface UpdateOutcome extends Outcome {
+  /** What the fields held before, as this realm last read them (at most five minutes ago). */
+  was: string;
+}
 
 export interface FollowUp {
   /** What needs doing, as it will read in the assignee's list. */
   summary: string;
-  /** The due date, `YYYY-MM-DD`. */
+  /** The due day, `YYYY-MM-DD`. */
   due: string;
   /** More detail, shown with the activity. */
   note?: string;
-  /** The Odoo user it is assigned to. Without one the activity is unassigned. */
+  /** The Odoo user it is assigned to, whom Odoo tells: a colleague, never a customer's portal login. Without one the activity is unassigned. */
   assigneeUserId?: number;
   /** A to-do, or a call to make. Defaults to a to-do. */
   kind?: "todo" | "call";
@@ -33,6 +71,24 @@ export interface CallBooking {
   sendInvitation?: boolean;
 }
 
+/** The fields of a deal that can be changed, by Odoo's own names. */
+export interface DealChange {
+  /** The deal's title. */
+  name?: string;
+  /** The pipeline stage, by id. */
+  stage_id?: number;
+  /** In the company's currency. */
+  expected_revenue?: number;
+  /** Odoo's percent, 0 to 100: 65, not 0.65. A deal's own `probability` is the fraction. */
+  probability?: number;
+  /** The expected closing day, `YYYY-MM-DD`. */
+  date_deadline?: string;
+  /** The salesperson's Odoo user id. */
+  user_id?: number;
+  /** Odoo's stars: 0 low, 1 medium, 2 high, 3 very high. */
+  priority?: "0" | "1" | "2" | "3";
+}
+
 interface Neighbor {
   id: string;
   label: string;
@@ -41,20 +97,86 @@ interface Neighbor {
   relPath?: string[];
 }
 
+type Answer = Record<string, unknown> | unknown[] | boolean | null;
 /* The gateway these commands call; `this.gateway` is untyped in a realm's own classes. */
-const odoo = (gateway: unknown) => (gateway as { odoo: Record<string, (args: unknown) => Promise<unknown>> }).odoo;
+type Operations = Record<string, (args: { body: object }) => Promise<Answer>>;
+const odoo = (gateway: unknown) => (gateway as { odoorecords: Operations }).odoorecords;
+const asked = (gateway: unknown) => (gateway as { odooasked: Operations }).odooasked;
 const kg = (gateway: unknown) => (gateway as { kg: { neighbors(args: unknown): Promise<Neighbor[]> } }).kg;
 
-function activityArgs(id: number, f: FollowUp) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(f.due)) throw new Error(`due must be YYYY-MM-DD, got '${f.due}'`);
+const textOf = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+/** Odoo's answer, or the host's when the call is held for the owner, which it marks `held: true`. */
+function heldBy(answer: Answer): Record<string, unknown> | null {
+  return answer !== null && typeof answer === "object" && !Array.isArray(answer) && answer.held === true ? answer : null;
+}
+
+function outcome(answer: Answer): Outcome {
+  const held = heldBy(answer);
+  if (held === null) return { sent: true, status: "sent", request: null, note: null };
+  const status = textOf(held.status) ?? "unknown";
+  return { sent: status === "approved", status, request: textOf(held.request), note: textOf(held.note) };
+}
+
+/** With the id Odoo gave: its answer is a list of the one id, which an approved request keeps as text. */
+function created(answer: Answer): CreatedOutcome {
+  const held = heldBy(answer);
+  const id = held ? /^\s*\[?\s*(\d+)\s*\]?\s*$/.exec(textOf(held.result) ?? "")?.[1] : Array.isArray(answer) ? answer[0] : null;
+  return { ...outcome(answer), id: num(id) };
+}
+
+function someText(v: unknown, what: string): string {
+  if (typeof v !== "string" || !v.trim()) throw new Error(`${what} needs some text`);
+  return v;
+}
+
+/** A day some calendar has, as Odoo takes it. */
+function dayOf(v: unknown, what: string): string {
+  const day = String(v);
+  const time = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(`${day}T00:00:00Z`) : NaN;
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== day) throw new Error(`${what} must be a day, YYYY-MM-DD, got '${day}'`);
+  return day;
+}
+
+function activityBody(id: number, f: FollowUp) {
   return {
     ids: [id],
-    summary: f.summary,
-    date_deadline: f.due,
+    summary: someText(f?.summary, "a follow-up's summary"),
+    date_deadline: dayOf(f.due, "due"),
     ...(f.note ? { note: f.note } : {}),
     ...(f.assigneeUserId ? { user_id: f.assigneeUserId } : {}),
     act_type_xmlid: f.kind === "call" ? "mail.mail_activity_data_call" : "mail.mail_activity_data_todo",
   };
+}
+
+/* The deal as update compares it: each field by Odoo's name, with the names of its stage and salesperson. */
+const DEAL_NOW = `${DEAL} RETURN l.title AS name, l.stage_id AS stage_id, l.stage AS stage, l.expected_revenue AS expected_revenue,
+  l.probabilityPercent AS probability, l.date_deadline AS date_deadline, l.user_id AS user_id, l.ownerName AS owner, l.priority AS priority LIMIT ${CAP}`;
+
+/* What each field a deal can be changed in takes, and what the owner is told it held. */
+const CHANGES: Record<keyof DealChange, { takes: string; ok: (v: unknown) => boolean; held: (now: Row) => string }> = {
+  name: { takes: "some text", ok: (v) => typeof v === "string" && v.trim() !== "", held: (now) => `name ${text(now.name) ?? "none"}` },
+  stage_id: { takes: "a stage's id", ok: isId, held: (now) => `stage ${named(now.stage, now.stage_id)}` },
+  expected_revenue: { takes: "a number", ok: (v) => typeof v === "number" && Number.isFinite(v), held: (now) => `expected revenue ${num(now.expected_revenue) ?? "none"}` },
+  probability: { takes: "Odoo's percent, 0 to 100 (65, not 0.65)", ok: (v) => typeof v === "number" && (v === 0 || (v >= 1 && v <= 100)), held: (now) => `probability ${num(now.probability) ?? "none"}` },
+  date_deadline: { takes: "a day, YYYY-MM-DD", ok: (v) => dayOf(v, "date_deadline") !== "", held: (now) => `closing on ${text(now.date_deadline) ?? "no day"}` },
+  user_id: { takes: "a user's id", ok: isId, held: (now) => `salesperson ${named(now.owner, now.user_id)}` },
+  priority: { takes: '"0", "1", "2" or "3"', ok: (v) => typeof v === "string" && /^[0-3]$/.test(v), held: (now) => `priority ${text(now.priority) ?? "none"}` },
+};
+
+function isId(v: unknown): boolean {
+  return typeof v === "number" && Number.isInteger(v) && v > 0;
+}
+
+function named(name: unknown, id: unknown): string {
+  return text(id) === null ? "none" : `${text(name) ?? ""} (${text(id)})`.trim();
+}
+
+/** The one record a command is about, read from Odoo rather than taken from the object, which the caller supplies. */
+async function record(gateway: unknown, what: string, cypher: string, id: number): Promise<Row> {
+  const rows = await read(gateway, what, cypher, { id: String(id) });
+  if (rows.length === 0) throw new Error(`${what} (${id}) is not in Odoo, so nothing was sent`);
+  return rows[0];
 }
 
 /** Odoo stores datetimes in UTC as `YYYY-MM-DD HH:MM:SS`. */
@@ -84,54 +206,73 @@ class Navigable extends Entity {
 
 /** What can be done to a customer from wherever it was found. */
 export class OdooCustomerCommands extends Navigable {
-  /** Add an internal note to the customer's history. The customer never sees it; nobody is emailed. */
-  async addNote(text: string): Promise<number> {
-    const r = await odoo(this.gateway).partnerMessagePost({
-      ids: [odooId(this.id)], body: text, message_type: "comment", subtype_xmlid: "mail.mt_note",
-    });
-    return (Array.isArray(r) ? r[0] : r) as number;
+  /** Add an internal note, in plain text, to the customer's history. It is added at once, without asking the owner, and again each time it is called. The customer never sees it; colleagues who follow the customer's notes are told. It carries the name of the Odoo user Worlds signs in as, not of whoever or whatever wrote it. */
+  async addNote(text: string): Promise<CreatedOutcome> {
+    return created(await odoo(this.gateway).partnerMessagePost({
+      body: { ids: [odooId(this.id)], body: someText(text, "a note"), message_type: "comment", subtype_xmlid: "mail.mt_note" },
+    }));
   }
 
-  /** Schedule follow-up work on the customer, due on a date, optionally assigned to someone. */
-  async scheduleFollowUp(followUp: FollowUp): Promise<number> {
-    const ids = await odoo(this.gateway).partnerActivitySchedule(activityArgs(odooId(this.id), followUp));
-    /* A list of new ids when Odoo was called; anything else, a request a person must approve first, is passed back as it came. */
-    return (Array.isArray(ids) ? ids[0] : ids) as number;
+  /** Schedule follow-up work on the customer, due on a day, optionally assigned to a colleague, whom Odoo tells. It is scheduled at once, without asking the owner, and again each time it is called. */
+  async scheduleFollowUp(followUp: FollowUp): Promise<CreatedOutcome> {
+    return created(await odoo(this.gateway).partnerActivitySchedule({ body: activityBody(odooId(this.id), followUp) }));
   }
 
-  /** Book a call with the customer in Odoo's calendar. No invitation is sent unless asked for. */
-  async bookCall(call: CallBooking): Promise<number> {
+  /** Book a call with the customer in Odoo's calendar. Odoo emails no invitation unless asked for. The owner is asked every time: until they approve, nothing is booked and the answer is `sent: false`, `status: "pending"`. Calling again with the same details books nothing and says where that request stands: `approved` means it was booked when they approved it, even long ago. */
+  async bookCall(call: CallBooking): Promise<CreatedOutcome> {
+    const title = someText(call?.title, "a call's title");
     const start = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(call.start) ? call.start : `${call.start}Z`);
     if (Number.isNaN(start.getTime())) throw new Error(`start is not a date-time: '${call.start}'`);
-    const stop = new Date(start.getTime() + (call.minutes ?? 30) * 60_000);
-    const ids = (await odoo(this.gateway).calendarEventCreate({
-      vals_list: [{
-        name: call.title,
-        start: odooDateTime(start),
-        stop: odooDateTime(stop),
-        partner_ids: [[6, 0, [odooId(this.id)]]],
-        ...(call.description ? { description: call.description } : {}),
-      }],
-      ...(call.sendInvitation ? {} : { context: { no_mail_to_attendees: true } }),
-    })) as number[];
-    return ids[0];
+    const minutes = call.minutes ?? 30;
+    if (!(minutes > 0)) throw new Error(`minutes must be more than 0, got '${minutes}'`);
+    const id = odooId(this.id);
+    const c = await record(this.gateway, "this customer", `${PARTNER} RETURN c.name AS name, c.email AS email LIMIT ${CAP}`, id);
+    const email = text(c.email);
+    return created(await asked(this.gateway).calendarEventCreate({
+      body: {
+        vals_list: [{
+          start: odooDateTime(start),
+          name: title,
+          /* A plain list, which Odoo's calendar reads as the attendees to set. Its [[6, 0, [id]]] mixes numbers and a list, which no operation can declare. */
+          partner_ids: [id],
+          stop: odooDateTime(new Date(start.getTime() + minutes * 60_000)),
+          ...(call.description ? { description: call.description } : {}),
+        }],
+        /* What matters most first: a request's one line shows only the beginning. */
+        context: {
+          invites: call.sendInvitation === true ? "the customer" : "nobody",
+          customer: `${text(c.name) ?? id} ${email ? `<${email}>` : "(no email address)"}`,
+          no_mail_to_attendees: call.sendInvitation !== true,
+        },
+      },
+    }));
   }
 }
 
 /** What can be done to a deal once found. */
 export class OdooLeadCommands extends Navigable {
-  /** Schedule follow-up work on the deal, due on a date, optionally assigned to someone. */
-  async scheduleFollowUp(followUp: FollowUp): Promise<number> {
-    const ids = await odoo(this.gateway).leadActivitySchedule(activityArgs(odooId(this.id), followUp));
-    return (Array.isArray(ids) ? ids[0] : ids) as number;
+  /** Schedule follow-up work on the deal, due on a day, optionally assigned to a colleague, whom Odoo tells. It is scheduled at once, without asking the owner, and again each time it is called. */
+  async scheduleFollowUp(followUp: FollowUp): Promise<CreatedOutcome> {
+    return created(await odoo(this.gateway).leadActivitySchedule({ body: activityBody(odooId(this.id), followUp) }));
   }
 
   /**
-   * Overwrite fields on the deal: stage, expected revenue, probability, close date. What was there
-   * is not kept, so this is the call a world is most likely to refuse.
+   * Overwrite fields on the deal: title, stage, expected revenue, probability (a percent), expected closing day, salesperson, priority. The owner is asked every time, and shown what the fields hold now: until they approve, nothing is changed and the answer is `sent: false`, `status: "pending"`. An approved change is written as it was asked for, whatever became of the deal in between. Calling again asks nobody while the deal is as it was, and says where that request stands, or `unchanged` once the deal has these values.
    */
-  async update(fields: Record<string, unknown>): Promise<boolean> {
-    if (Object.keys(fields).length === 0) throw new Error("update needs at least one field");
-    return (await odoo(this.gateway).leadWrite({ ids: [odooId(this.id)], vals: fields })) as boolean;
+  async update(fields: DealChange): Promise<UpdateOutcome> {
+    const changes = Object.entries(fields ?? {}).filter(([, value]) => value !== undefined) as [keyof DealChange, unknown][];
+    if (changes.length === 0) throw new Error("update needs at least one field");
+    for (const [field, value] of changes) {
+      if (!Object.hasOwn(CHANGES, field)) throw new Error(`update cannot change '${field}', only ${Object.keys(CHANGES).join(", ")}`);
+      if (!CHANGES[field].ok(value)) throw new Error(`${field} takes ${CHANGES[field].takes}, got ${JSON.stringify(value)}`);
+    }
+    const id = odooId(this.id);
+    const now = await record(this.gateway, "this deal", DEAL_NOW, id);
+    const was = changes.map(([field]) => CHANGES[field].held(now)).join(", ");
+    if (changes.every(([field, value]) => text(now[field]) !== null && (typeof value === "number" ? num(now[field]) === value : text(now[field]) === value))) {
+      return { sent: false, status: "unchanged", request: null, note: "the deal holds these values already, so nobody was asked and nothing was sent", was };
+    }
+    /* `was` also tells this change from an earlier one to the same values, which the host would answer with that one's request. */
+    return { ...outcome(await asked(this.gateway).leadWrite({ body: { ids: [id], vals: Object.fromEntries(changes), context: { deal: text(now.name) ?? String(id), was } } })), was };
   }
 }

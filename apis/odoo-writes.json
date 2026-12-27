@@ -1,0 +1,272 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Odoo JSON-2: the writes (curated)",
+    "version": "1.0",
+    "description": "The operations of Odoo's JSON-2 API that add a note or a follow-up, declared in realm.ts as the API `odoorecords`. They can also be called directly."
+  },
+  "servers": [
+    {
+      "url": "http://host.docker.internal:8069"
+    }
+  ],
+  "security": [
+    {
+      "OdooApiKey": []
+    }
+  ],
+  "paths": {
+    "/web/health": {
+      "get": {
+        "operationId": "odooHealth",
+        "summary": "Whether Odoo is up",
+        "description": "Odoo's own health check. It answers `{\"status\": \"pass\"}` and reads no record.",
+        "responses": {
+          "200": {
+            "description": "Odoo is up"
+          }
+        }
+      }
+    },
+    "/json/2/res.partner/message_post": {
+      "post": {
+        "operationId": "partnerMessagePost",
+        "summary": "Post an internal note on a customer's chatter",
+        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. `subtype_xmlid: mail.mt_note` keeps it internal: the customer never sees it and is never emailed. Colleagues who follow the customer and chose to hear of notes are told.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "customer",
+            "key": "ids"
+          },
+          "writes": "add an internal note to a customer's history",
+          "attribution": "body",
+          "reversible": "yes: delete the note in Odoo",
+          "idempotencyKey": [
+            "ids",
+            "body"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "body",
+                  "message_type",
+                  "subtype_xmlid"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the customer, one in a list."
+                  },
+                  "body": {
+                    "type": "string",
+                    "description": "The note, as plain text. Odoo shows any HTML in it as it was typed."
+                  },
+                  "message_type": {
+                    "type": "string",
+                    "enum": [
+                      "comment"
+                    ],
+                    "description": "Always `comment`. Odoo's own default is `notification`, which reads as a system event rather than something a person wrote."
+                  },
+                  "subtype_xmlid": {
+                    "type": "string",
+                    "enum": [
+                      "mail.mt_note"
+                    ],
+                    "description": "An internal note. Never `mail.mt_comment`, which emails followers."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The id of the posted message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/res.partner/activity_schedule": {
+      "post": {
+        "operationId": "partnerActivitySchedule",
+        "summary": "Schedule a follow-up activity (a to-do) on a customer",
+        "description": "Creates follow-up work against a customer, due on a date, assigned to a person. Odoo's own scheduling method on the record, so no install-specific model id is needed. Without `user_id` the activity is unassigned. With one, Odoo tells that user, by email if that is how they are told, and makes them a follower.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "customer",
+            "key": "ids"
+          },
+          "writes": "schedule a follow-up on a customer",
+          "attribution": "note",
+          "reversible": "yes: mark it done or cancel it",
+          "idempotencyKey": [
+            "ids",
+            "summary",
+            "date_deadline"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "summary",
+                  "date_deadline"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the customer, one in a list."
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "date_deadline": {
+                    "type": "string",
+                    "description": "The due day, `YYYY-MM-DD`."
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "The Odoo user it is assigned to: a colleague's, never a customer's portal login, whom Odoo would email."
+                  },
+                  "act_type_xmlid": {
+                    "type": "string",
+                    "description": "Activity type, e.g. mail.mail_activity_data_todo (to-do) or mail.mail_activity_data_call (call). Defaults to the model's default type."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created activities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/crm.lead/activity_schedule": {
+      "post": {
+        "operationId": "leadActivitySchedule",
+        "summary": "Schedule a follow-up activity (a to-do) on a lead or opportunity",
+        "description": "Creates follow-up work against a lead or opportunity, due on a date, assigned to a person. Odoo's own scheduling method on the record, so no install-specific model id is needed. Without `user_id` the activity is unassigned. With one, Odoo tells that user, by email if that is how they are told, and makes them a follower.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "deal",
+            "key": "ids"
+          },
+          "writes": "schedule a follow-up on a deal",
+          "attribution": "note",
+          "reversible": "yes: mark it done or cancel it",
+          "idempotencyKey": [
+            "ids",
+            "summary",
+            "date_deadline"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "summary",
+                  "date_deadline"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the lead or opportunity, one in a list."
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "date_deadline": {
+                    "type": "string",
+                    "description": "The due day, `YYYY-MM-DD`."
+                  },
+                  "user_id": {
+                    "type": "integer",
+                    "description": "The Odoo user it is assigned to: a colleague's, never a customer's portal login, whom Odoo would email."
+                  },
+                  "act_type_xmlid": {
+                    "type": "string",
+                    "description": "Activity type, e.g. mail.mail_activity_data_todo (to-do) or mail.mail_activity_data_call (call). Defaults to the model's default type."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created activities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "OdooApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Odoo API key (Settings -> Users -> API Keys), sent as Authorization: Bearer."
+      }
+    }
+  }
+}

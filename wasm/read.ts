@@ -28,6 +28,11 @@ const ADVICE = /^(?:(?:FILTERED_IN_GRAPH|EMPTY_NOT_KEPT|AGGREGATE_NOT_PUSHED|PUS
 /** Every statement a method sends ends in this, the most rows a realm's own read may return. */
 export const CAP = 512;
 
+/** A partner by id, through the door that reaches every partner, companies and people alike. */
+export const PARTNER = "MATCH (book:OdooBook {scope:'all'})-[:HAS_PARTNER]->(c:OdooCustomer) WHERE c.id = $id";
+/** A deal by id, through the door that reaches every deal, open, won and lost (archived). */
+export const DEAL = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id = $id";
+
 /* Said when a step had no record to start from. Beside no rows it is the answer. A 404 from Odoo is NOT_FOUND
    too, without `(anchor)`, and is never "none": it means Odoo has no such model, so nothing was read. */
 const NOTHING_TO_LOOK_UP = /^PARTIAL_RESULT: NOT_FOUND — producer '[^']*' \(anchor\):/;

@@ -65,8 +65,9 @@ its Odoo record, and ships the tests that prove the numbers.
   and the `<x>Id` linking convention: names jump to cards or open the record in Odoo. The
   intelligence views land here too: meeting briefings above the cards, triage and sentiment
   pills on each open deal — arriving after the figures, never delaying them.
-- `realm.ts` — says that the classes in `wasm/` are this realm's types, and carries the realm's name,
-  version and description, which must match `realm.yml`. Everything else stays in the folders above.
+- `realm.ts` — says that the classes in `wasm/` are this realm's types, declares the APIs they write with, and
+  carries the realm's name, version and description, which must match `realm.yml`. Everything else stays in the
+  folders above.
 - `wasm/` — the methods on a customer, a deal and an invoice, in TypeScript. Worlds builds them to
   WebAssembly when the realm is installed, so no built file is kept here. `wasm/METHODS.md` says what
   each answers and why.
@@ -88,11 +89,12 @@ its Odoo record, and ships the tests that prove the numbers.
 2. An API key for the connecting user (Settings → Users → API Keys; scope `rpc`).
 3. `ODOO_API_KEY` in the appliance's environment. On the Docker appliance, put it in
    `secrets.env` beside the compose file (see `secrets.env.example` there) — the compose
-   passes that whole file into the container, so no compose edit is needed.
-4. The server URL in `apis/odoo-json2.json` (`servers[0].url`) is the one install-specific
-   fact here — point it at your Odoo as the APPLIANCE reaches it
-   (`host.docker.internal:8069` for a host-local demo). Odoo's BROWSER address is the
-   other, and it is written in two places: `ODOO_BASE` in `apps/prospect.js`, and the
+   passes that whole file into the container, so no compose edit is needed. `bookCall` and `update` take it only from
+   Settings → Keys, so set it there to use them. A key that is there when the realm is installed is connected by itself.
+4. The server URL (`servers[0].url`) is the one install-specific fact here — point it at your Odoo as the
+   APPLIANCE reaches it (`host.docker.internal:8069` for a host-local demo). It is in `apis/odoo-json2.json`,
+   `apis/odoo-writes.json` and `apis/odoo-asked.json`: change all three, or the realm writes to another Odoo than
+   it reads. Odoo's BROWSER address is the other, and it is written in two places: `ODOO_BASE` in `apps/prospect.js`, and the
    `sourceUrl` compute on the five partner doors in `producers/odoo.yml`
    (`http://localhost:8069` for the demo). A query's `sourceUrl`, and the
    `CustomerAccount.sourceUrl` filled from it, open the record only if it is right.
@@ -129,13 +131,13 @@ methods, written in TypeScript in `wasm/`.
 | | `exposure()` | what it owes and its open pipeline, plain and weighted, per currency |
 | | `attention({asOf?})` | whether anybody has picked it up: what is scheduled on it and its deals, and what is overdue |
 | | `group()` | its parent company and the companies directly beneath it |
-| | `addNote(text)` | an internal note in the customer's history; nobody is emailed |
-| | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a date |
-| | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer; no invitation unless asked |
+| | `addNote(text)` | an internal note in the customer's history, at once; the customer never sees it |
+| | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a day, at once |
+| | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer, no invitation unless asked; asks the owner first |
 | `OdooLead` | `isSlipping({asOf?})` | says whether an open deal is past its expected close date, with its stage and how long it has been quiet |
 | | `customerStanding({asOf?})` | the standing of the deal's customer |
 | | `scheduleFollowUp(...)` | the same, on a deal |
-| | `update(fields)` | overwrites fields on the deal |
+| | `update({name?, stage_id?, expected_revenue?, probability?, date_deadline?, user_id?, priority?})` | overwrites those fields on the deal; asks the owner first |
 | `OdooInvoice` | `isOverdue({asOf?})` | says whether it is still owed to us and past its due date, and by how long |
 
 ```js
@@ -153,10 +155,44 @@ then refresh the realm (`realm_refresh`), which builds it again. All but `addNot
 `scheduleFollowUp`, `bookCall` and `update` only read, and are declared `@Reads()`, so Worlds runs
 them with writes refused.
 
-**The four that write don't work yet.** Worlds refuses them before anything is sent, because this realm
-doesn't declare Odoo's API in the form Worlds needs before a method may call it. Until it does, call
-the write operations themselves, listed below. Each method calls exactly one of them, so what can
-change in Odoo is what `apis/odoo-json2.json` declares.
+The four that write return what became of it: `{ sent, status, request, note }`, with Odoo's `id` of a note, a
+follow-up or a meeting, and for an update `was`, what the fields held before.
+
+| When | `sent` | `status` | |
+|---|---|---|---|
+| it went out now | true | `sent` | every note and follow-up; a meeting or an update never does |
+| the owner has been asked | false | `pending` | nothing was sent; `request` is the id in Approvals |
+| they said yes, now or long ago | true | `approved` | it was sent at that moment, once, and not by this call; `id` is Odoo's |
+| they said no | false | `rejected` | nothing was sent; `note` carries their reason |
+| Odoo gave no good answer after the yes | false | `unknown` | it may have been sent: look in Odoo |
+| the deal holds these values already | false | `unchanged` | nobody was asked |
+
+A note or a follow-up is added again each time it is called. When Odoo refuses one or gives no good answer, the
+call fails, and the error doesn't say which: look in Odoo before calling again.
+
+A call to `bookCall` or `update` doesn't wait for the owner: it returns `pending`. To see what they answered, open
+the request, or make the same call again: it asks nobody, sends nothing, and returns where that request
+stands. Only a request nobody answered in three days, or one that could not be sent, is asked afresh. So
+`bookCall` doesn't book the same call twice, even if it was deleted in Odoo since: to book it again on purpose, or
+after a no, change the title or the time. (If the customer's name or address changed in Odoo since, it does ask again.)
+
+The owner sees the customer's name and address, or the deal's title and what the fields hold, as this realm last
+read them from Odoo: a deal at most five minutes before, a customer fifteen. They are sent along in
+`context`, which Odoo ignores. A request's one line cuts a long value short; open the request to see all of it. A new
+stage or salesperson is shown by id.
+
+`update` asks again when the deal has changed since the last time it was asked, so the same values can be set
+again months later. An approved update is written as it was asked for, over whatever anybody wrote to those fields in the
+meantime; the others are left alone, except what Odoo moves itself. A stage that means won also sets the probability to
+100, puts an archived deal back and dates its closing; any other stage lets Odoo work out a probability it
+was working out itself; a probability of 100 dates the closing, and one below clears that date.
+
+Someone messaging the owner's assistant, or an agent with no authority to act, has any of them held for
+the owner first, and then sees that request (`requested`, `status`) instead. There `approved` means the call was
+made when the owner said yes, not now: such an agent that adds the same note twice gets the earlier `approved` back,
+and nothing is added. For a meeting or an update the owner is then asked twice: to make the call, and to send what it
+asks for, which they see in full. The first request then reads as unknown, because the call it allowed
+ended with the second still waiting; the second says what happened.
 
 Each class is a gateway namespace named after it in lower case: `odoocustomer`, `odoolead`,
 `odooinvoice`. The `Odoo` is not decoration. A namespace that two installed realms both contribute is
@@ -167,26 +203,69 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
 
 - **Verified live**: everything above, against Odoo 19 (2026-08) demo data — including the
   battery, the app's data calls, and the record deep links (`/odoo/<model>/<id>`).
-- **Writes, through the API only**: five verbs, each Odoo's own method on the record, so record
+- **Writes, through the API only**: five operations, each Odoo's own method on the record, so record
   rules, chatter and computed fields stay ORM-enforced; a write around the middle tier would be
-  a defect, not a shortcut.
-  - `partnerMessagePost`: an internal note on a customer. It never emails anyone.
-  - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
-    a date and optionally assigned to someone.
-  - `calendarEventCreate`: a meeting, such as a call with the customer. Pass
-    `context: {no_mail_to_attendees: true}` to book it without sending invitations.
-  - `leadWrite`: overwrite fields on an opportunity. It exists so a world can see it and refuse
-    it; nothing in this realm needs it.
+  a defect, not a shortcut. What the producers read with is the API `odoo` (`apis.yml`, `odoo-json2.json`). The five
+  are two other APIs, declared in `realm.ts`, because a method may only call an API that `realm.ts` declares and
+  that isn't named after the realm.
 
-  Each declares, as `x-embabel-effect` in `apis/odoo-json2.json`, what it changes, whether and how
-  it can be undone, and which arguments identify a repeat. The host reads it: an observing agent is
-  refused every declared write, and `calendarEventCreate` is `sensitive` (its invitations go to the
-  attendees), so an agent is asked for approval before creating an event even when it may act.
-  The three that leave text people read — a note's `body`, an activity's `note` — name it as
-  `attribution`, so a note an agent writes says who wrote it: "— via Chaser, for Priya" on its
-  sponsor's account, "— Chaser (an agent)" on its own.
-  `tests/verify-writes.sh` calls every verb through the appliance, reconciles the result against
-  Odoo, and undoes it; `verify.sh` runs it only with `VERIFY_WRITES=1`.
+  `odoorecords` (`odoo-writes.json`) doesn't ask:
+  - `partnerMessagePost`: an internal note on a customer, in plain text. The customer never sees it.
+  - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
+    a day and optionally assigned to someone.
+
+  `odooasked` (`odoo-asked.json`) says `approval: always`: the owner is asked before every one, whoever calls the
+  method and whatever they may do otherwise:
+  - `calendarEventCreate`: a meeting, such as a call with the customer. Odoo emails the attendees an invitation
+    unless `context` says `no_mail_to_attendees: true`, as `bookCall` does unless asked to invite.
+  - `leadWrite`: overwrite a deal's `name`, `stage_id`, `expected_revenue`, `probability` (0 to 100),
+    `date_deadline`, `user_id` or `priority`.
+
+  Each declares, as `x-embabel-effect`, what it changes, whether and how it can be undone, and which arguments
+  identify a repeat; an observing agent is refused every one. Each API also lists Odoo's health check, because an API
+  that writes has to list a read.
+
+  **Only the methods can call `odooasked`.** Odoo's own fields are ids, which don't tell the owner which deal or customer
+  it is, nor what a deal holds now. So the methods read that from Odoo and send it along, in words that the request shows
+  and Odoo ignores. Those words are right only when a method read them. Worlds keeps an API that names a `credential` and
+  no `token-env` to the realm's own code, so `odooasked` names one (`realm.ts`). Worlds may warn that
+  `credentials.yml` in `realm.ts` isn't loaded. The methods do use the credential.
+  Notes and follow-ups can be called directly too, as `odoorecords_partnerMessagePost`,
+  `odoorecords_partnerActivitySchedule` and `odoorecords_leadActivitySchedule`.
+
+  **Updating from before 0.4.0:**
+  - Set `ODOO_API_KEY` again under Settings → Keys, or install the realm again. An update connects no key to the new
+    credential. Until then `bookCall` and `update` still ask, but once approved the request fails, and nothing is
+    sent; made again afterwards, the call asks again. Everything else goes on as before.
+  - `odoo_calendarEventCreate` and `odoo_leadWrite` are gone, and a routine that calls one fails: use `bookCall` and
+    `update`. They book for one customer and change only the fields above.
+  - Notes and follow-ups now begin with `odoorecords_` instead of `odoo_`. A routine that calls an old name fails.
+  - An agent's authority that names an old one no longer covers anything, and its default applies instead. An agent
+    that was to ask before `odoo_partnerMessagePost`, `odoo_partnerActivitySchedule` or
+    `odoo_leadActivitySchedule`, or never to call it, may now write notes and follow-ups at once if its default is
+    `act`. One that was never to call `odoo_leadWrite` or `odoo_calendarEventCreate` may now ask the owner to.
+  - The methods are verbs of their own, and work now where they failed before, so an authority has to name them too.
+    For notes, `odoorecords_partnerMessagePost` and `odoocustomer_OdooCustomer_addNote`; for follow-ups,
+    `odoorecords_partnerActivitySchedule`, `odoocustomer_OdooCustomer_scheduleFollowUp`,
+    `odoorecords_leadActivitySchedule` and `odoolead_OdooLead_scheduleFollowUp`; for a call,
+    `odoocustomer_OdooCustomer_bookCall`; for a deal, `odoolead_OdooLead_update`.
+  - An agent whose `reach` lists `odoo` needs `odoorecords` for the direct calls, and `odoocustomer` and `odoolead` for
+    the methods.
+
+  **Who wrote it.** Odoo shows a note under the name of the user whose API key this realm has. Called directly by an
+  agent, a note's `body` and a follow-up's `note` also say so at the end: "— via Chaser, for Priya" on its sponsor's
+  account, "— Chaser (an agent)" on its own; a follow-up without a `note` says nothing. Written by a method they
+  don't say it, so give the realm a key of a user of its own if readers should tell them from a person's.
+
+  **Who hears of it.** Not the customer, for a note or a follow-up, with one exception: a follow-up assigned to
+  a customer's portal login is announced to them. A colleague hears of a follow-up assigned to them, and
+  of a note if they follow the customer and chose to hear of notes. Somebody put on a deal hears of that. The
+  customer hears of a meeting when they are invited, and may hear of later changes made to it in Odoo. If
+  the key's user syncs their Odoo calendar with Google or Outlook, that calendar may send its own invitation even
+  when Odoo sends none.
+
+  `tests/verify-writes.sh` calls the three direct operations and the two methods that ask through the
+  appliance, reconciles the result against Odoo, and undoes it; `verify.sh` runs it only with `VERIFY_WRITES=1`.
 - **What a view leaves out is in its Cypher and its description.** Nothing is filtered in a producer's
   arguments without the caller being told. `tests/accuracy/verify_accuracy.py` holds every view to
   that: its rows against Odoo's, what it leaves out against what it says, and no hidden filter.

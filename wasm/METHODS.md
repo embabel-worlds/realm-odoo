@@ -68,6 +68,23 @@ standing is good and nothing is owed.
 a deal (`scheduleFollowUp`, `update`), and `neighbors()`, which both have. Each command calls one of the
 realm's write operations. `neighbors()` only reads, and says so.
 
-The ones that write don't work yet: Worlds refuses them before anything is sent. Use the operations
-`partnerMessagePost`, `partnerActivitySchedule`, `calendarEventCreate`, `leadActivitySchedule` and
-`leadWrite` instead; the README says why.
+- `addNote` and `scheduleFollowUp` don't ask, and add another each time they are called.
+- `bookCall` and `update` ask the owner every time, because `calendarEventCreate` and `leadWrite` say
+  `approval: always`. They return at once with `sent: false` and `status: "pending"`; nothing is sent until
+  the owner approves. The same call made again says what became of it and never sends twice; if nobody
+  answered in three days, it asks again.
+- Nothing else can call those two operations: `realm.ts` gives their API, `odooasked`, a `credential` and no
+  `tokenEnv`, and Worlds then offers it to this realm's own code alone. So what the request says is what the method read.
+- Both read the record first, and put its name (for a deal also what the fields hold) in `context`, so the owner
+  can tell what they are asked about. Odoo ignores what it doesn't know there. The record is read by its id,
+  never taken from the object, whose fields the caller supplies.
+- `update` takes only the fields whose old value the realm reads. The old values also tell one request
+  from the next: without them the host would answer a later change to the same values with the request
+  approved for the first, and nothing would be written. A deal that holds the values already gives
+  `unchanged`, and nobody is asked.
+- `probability` is Odoo's percent there, while a deal's own `probability` is a fraction, so a value between 0
+  and 1 is refused.
+- `partner_ids` is a plain list of ids, which Odoo's calendar takes as the attendees to set. Its other form,
+  `[[6, 0, [id]]]`, mixes numbers and a list, and Worlds refuses an operation that declares that.
+
+The README lists every `status` and what it means.

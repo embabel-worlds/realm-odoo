@@ -21,13 +21,9 @@
  */
 import { OdooCustomerCommands, OdooLeadCommands } from "./commands.ts";
 import { Entity, Reads } from "@embabel/realm-types";
-import { amount, asOfDay, CAP, currencyOf, day, daysBetween, flag, money, num, read, text, uncapped } from "./read.ts";
+import { amount, asOfDay, CAP, currencyOf, day, daysBetween, DEAL, flag, money, num, PARTNER, read, text, uncapped } from "./read.ts";
 import type { Row } from "./read.ts";
 
-/* A partner by id, through the door that reaches every partner, companies and people alike. */
-const PARTNER = "MATCH (book:OdooBook {scope:'all'})-[:HAS_PARTNER]->(c:OdooCustomer) WHERE c.id = $id";
-/* A deal by id, through the door that reaches every deal, open, won and lost (archived). */
-const DEAL = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.id = $id";
 const ACTIVITY = "MATCH (book:OdooBook {scope:'all'})-[:HAS_ACTIVITY]->(a:OdooActivity)";
 /* Still owed to us, as every view says it: a customer invoice, posted, with something left to pay. */
 const OWED = "i.move_type = 'out_invoice' AND i.state = 'posted' AND i.amount_residual > 0";

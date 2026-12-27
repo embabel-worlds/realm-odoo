@@ -4,7 +4,52 @@
       "type": "string"
     },
     "output": {
-      "type": "number"
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
     }
   },
   "OdooCustomer.bookCall": {
@@ -33,7 +78,52 @@
       ]
     },
     "output": {
-      "type": "number"
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
     }
   },
   "OdooCustomer.neighbors": {
@@ -113,7 +203,52 @@
       ]
     },
     "output": {
-      "type": "number"
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
     }
   },
   "OdooLead.neighbors": {
@@ -193,16 +328,127 @@
       ]
     },
     "output": {
-      "type": "number"
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
     }
   },
   "OdooLead.update": {
     "input": {
       "type": "object",
-      "properties": {}
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "stage_id": {
+          "type": "number"
+        },
+        "expected_revenue": {
+          "type": "number"
+        },
+        "probability": {
+          "type": "number"
+        },
+        "date_deadline": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "number"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3"
+          ]
+        }
+      }
     },
     "output": {
-      "type": "boolean"
+      "type": "object",
+      "properties": {
+        "was": {
+          "type": "string"
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "was",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
     }
   }
 }

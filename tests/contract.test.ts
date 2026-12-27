@@ -4,8 +4,8 @@
  * not have. `bookCall`'s optional `sendInvitation` was once published as `{ type: "undefined" }` twice
  * over, so every booking was refused before it reached Odoo, whatever it asked for.
  *
- * contract.json is what the commands have accepted and answered since they were first published. Each
- * method runs against a mocked Odoo, and both the call and what it sends back are held to it.
+ * contract.json is what the commands accept and answer. Each method runs against a mocked Odoo, and both the
+ * call and what it sends back are held to it.
  */
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
@@ -41,7 +41,12 @@ const odoo = {
   calendarEventCreate: async () => [91],
   leadWrite: async () => true,
 };
-const gateway = { odoo };
+const gateway = {
+  odoorecords: odoo,
+  odooasked: odoo,
+  // One row that serves as the customer and as the deal.
+  realm: { query: async () => ({ rows: [{ name: "Acme Corporation", probability: 25 }] }) },
+};
 const customer = () => entityForTest(OdooCustomer, { id: "12114", name: "Acme Corporation" }, gateway);
 const lead = () => entityForTest(OdooLead, { id: "301", name: "Renewal" }, gateway);
 

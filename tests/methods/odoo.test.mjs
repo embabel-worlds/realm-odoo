@@ -306,26 +306,25 @@ test("an invoice is overdue once its due date is before asOf", async () => {
   assert.deepEqual([i.overdue, i.daysOverdue, i.owed], [true, 7, { amount: 12.5, currency: "USD" }]);
 });
 
-test("the compiled tier's commands are carried over with the same Odoo calls", async () => {
-  const g = stubGateway([], { __apis: {
-    odoo: { partnerMessagePost: [91], partnerActivitySchedule: [92], calendarEventCreate: [93], leadActivitySchedule: { held: true }, leadWrite: true },
+test("the commands run as the host builds them, and call the APIs realm.ts declares for them", async () => {
+  const g = stubGateway([["HAS_PARTNER", { rows: [{ name: "Acme Corp", email: "ap@acme.example" }] }], ["HAS_ANY_LEAD", { rows: [{ name: "Renewal", probability: 25 }] }]], { __apis: {
+    odoorecords: { partnerMessagePost: [91], partnerActivitySchedule: [92], leadActivitySchedule: [94] },
+    odooasked: { calendarEventCreate: { held: true, request: "req_1", status: "pending", note: "waits" }, leadWrite: true },
     kg: { neighbors: [{ id: "n", label: "OdooLead", hops: 1 }] },
   } });
   const c = instance(OdooCustomer, { id: "42" }, g);
-  assert.equal(await c.addNote("called them"), 91);
-  assert.equal(await c.scheduleFollowUp({ summary: "Chase", due: "2026-12-01", kind: "call" }), 92);
-  assert.equal(await c.bookCall({ title: "QBR", start: "2026-12-02T10:00:00" }), 93);
+  assert.equal((await c.addNote("called them")).id, 91);
+  assert.equal((await c.scheduleFollowUp({ summary: "Chase", due: "2026-12-01", kind: "call" })).id, 92);
+  assert.equal((await c.bookCall({ title: "QBR", start: "2026-12-02T10:00:00" })).sent, false);
   assert.deepEqual((await c.neighbors({ hops: 2 }))[0].label, "OdooLead");
   const d = instance(OdooLead, { id: "7" }, g);
-  assert.deepEqual(await d.scheduleFollowUp({ summary: "x", due: "2026-12-01" }), { held: true });
-  assert.equal(await d.update({ probability: 50 }), true);
-  await assert.rejects(() => d.update({}), /at least one field/);
-  await assert.rejects(() => c.scheduleFollowUp({ summary: "x", due: "soon" }), /due must be/);
-  assert.deepEqual(g.sent.map((s) => s.api), ["odoo.partnerMessagePost", "odoo.partnerActivitySchedule", "odoo.calendarEventCreate", "kg.neighbors", "odoo.leadActivitySchedule", "odoo.leadWrite"]);
-  assert.deepEqual(g.sent[0].args, { ids: [42], body: "called them", message_type: "comment", subtype_xmlid: "mail.mt_note" });
-  assert.deepEqual(g.sent[2].args.vals_list[0], { name: "QBR", start: "2026-12-02 10:00:00", stop: "2026-12-02 10:30:00", partner_ids: [[6, 0, [42]]] });
-  assert.deepEqual(g.sent[2].args.context, { no_mail_to_attendees: true });
-  assert.deepEqual(g.sent[3].args, { id: "42", hops: 2 });
+  assert.equal((await d.scheduleFollowUp({ summary: "x", due: "2026-12-01" })).id, 94);
+  assert.equal((await d.update({ probability: 50 })).sent, true);
+  assert.deepEqual(g.sent.filter((s) => s.api).map((s) => s.api), ["odoorecords.partnerMessagePost", "odoorecords.partnerActivitySchedule", "odooasked.calendarEventCreate", "kg.neighbors", "odoorecords.leadActivitySchedule", "odooasked.leadWrite"]);
+  assert.deepEqual(g.sent[0].args, { body: { ids: [42], body: "called them", message_type: "comment", subtype_xmlid: "mail.mt_note" } });
+  assert.deepEqual(g.sent.find((s) => s.api === "kg.neighbors").args, { id: "42", hops: 2 });
+  assertOwnReads(g);
+  assert.deepEqual(g.sent.filter((s) => s.cypher).map((s) => s.params), [{ id: "42" }, { id: "7" }]);
 });
 
 /*

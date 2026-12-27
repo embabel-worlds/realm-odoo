@@ -48,6 +48,13 @@ path — copy an existing one, change the model segment and operationId — and 
 anyone who may call this API may then make without asking; `write-operation-ids` for any other, which asks
 first. An operation in neither list is not offered at all.
 
+An operation that changes Odoo goes in `apis/odoo-writes.json` instead, never in both, and under
+`writeOperationIds` in `realm.ts`, because a method may call only an API declared there. Say what it changes in
+`x-embabel-effect`. If the owner must be asked every time (`approval: "always"`) it goes in `apis/odoo-asked.json`, whose
+operations only the methods can call: have the method read the record's name and put it in the request, since the owner
+can't tell a record by its id. Worlds checks both documents more strictly: a `requestBody` holds only `content`, and a schema only `type`, `description`, `properties`, `required`,
+`items` and `enum`. One operation it refuses stops the whole realm, reads included, so run `npm test`.
+
 **Declare the filters the domain can express (`pushdown:`).** A domain is a list of triples and no
 text template can build one, so use `argPath` + `clause`. `domain.-` APPENDS, which is what keeps
 an existing `keyArg: "domain.0.2"` pointing at the triple it always did — a domain is an implicit
