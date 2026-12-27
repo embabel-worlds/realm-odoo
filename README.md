@@ -147,8 +147,8 @@ await acme.standing();
 await acme.attention();
 ```
 
-Read with `gateway.cypher.query`, whose rows keep their type; `gateway.kg.query` returns plain
-rows for answering questions. To change a method: edit `wasm/`, run `npm run typecheck` and `npm test`,
+Read with `gateway.cypher.query` or `gateway.kg.query`: the rows of both keep their type. To change
+a method: edit `wasm/`, run `npm run typecheck` and `npm test`,
 then refresh the realm (`realm_refresh`), which builds it again. All but `addNote`,
 `scheduleFollowUp`, `bookCall` and `update` only read, and are declared `@Reads()`, so Worlds runs
 them with writes refused.

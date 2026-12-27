@@ -82,8 +82,8 @@ test("attention: picked up when anything is scheduled on the account or its deal
 
 test("group reads the parent one hop up and the direct subsidiaries one hop down", async () => {
   const g = stubGateway([
-    ["SUBSIDIARY_OF", { rows: [{ companyId: "42", company: "Acme", parentId: null }] }],
-    ["HAS_SUBSIDIARY]", { rows: [{ id: "43", name: "Acme UK", relationship: "customer" }, { id: "44", name: "Acme US", archived: true }] }],
+    ["SUBSIDIARY_OF", { rows: [{ companyId: "42", company: "Acme", active: true, parentId: null }] }],
+    ["HAS_SUBSIDIARY]", { rows: [{ id: "43", name: "Acme UK", relationship: "customer", active: true }, { id: "44", name: "Acme US", active: false }] }],
   ]);
   const r = await instance(OdooCustomer, { id: "42" }, g).group();
   assert.equal(r.parent, null);
@@ -132,7 +132,7 @@ test("a partner with nothing linked has nothing, and one that is not in Odoo is 
   assert.deepEqual([(await ask("standing", nothing)).standing, (await ask("standing", nothing)).outstanding, (await ask("standing", nothing)).unpaidInvoices], ["good", [], 0]);
   assert.deepEqual(await ask("exposure", nothing), { owed: [], unpaidInvoices: 0, openPipeline: [], weightedPipeline: [], openDeals: 0 });
   assert.equal((await ask("attention", nothing)).pickedUp, false);
-  const notice = ["PARTIAL_RESULT: NOT_FOUND — no such partner"];
+  const notice = ["PARTIAL_RESULT: NOT_FOUND — producer 'partnersAll' (anchor): no such partner"];
   for (const method of ["standing", "exposure", "attention"]) {
     await assert.rejects(() => ask(method, [], notice), /partner 42 is not in Odoo/, method);
     await assert.rejects(() => ask(method, nothing, notice), /could not be read in full/, method);
@@ -170,7 +170,7 @@ test("a currency keeps its own places: three for dinars, none for yen", async ()
 
 test("an amount, probability or status that was not read is refused, never counted as nothing", async () => {
   const deal = { id: "7", currency: "USD", amount: 10, probability: 0.5 };
-  const invoice = { id: "1", number: "INV/1", currency: "USD", owed: null, customerId: "42", foundId: "42" };
+  const invoice = { id: "1", number: "INV/1", currency: "USD", owed: null, dueOn: "2026-06-01", customerId: "42", foundId: "42" };
   const ask = (Cls, method, invoices, deals) => instance(Cls, { id: "42" }, stubGateway([["HAS_OPPORTUNITY", { rows: deals }], ["MATCH", { rows: invoices }]]))[method]();
   await assert.rejects(() => ask(OdooCustomer, "standing", [invoice], []), /no amount owed on invoice INV\/1 was read/);
   await assert.rejects(() => ask(OdooCustomer, "exposure", [invoice], [deal]), /no amount owed on invoice INV\/1 was read/);
@@ -180,15 +180,40 @@ test("an amount, probability or status that was not read is refused, never count
   await assert.rejects(() => ask(OdooLead, "isSlipping", [{ title: "T", status: null }], []), /no status was read/);
 });
 
+test("a date, flag, status or currency that was not read, or is not one we know, is refused, never read as no", async () => {
+  const customer = (method, answers) => instance(OdooCustomer, { id: "42" }, stubGateway(answers))[method]({ asOf: "2026-06-27" });
+  const invoice = { id: "1", number: "INV/1", currency: "USD", owed: 5, dueOn: "2026-06-01" };
+  for (const dueOn of [null, "soon"]) await assert.rejects(() => customer("standing", [["MATCH", { rows: [{ ...invoice, dueOn }] }]]), /no due date on invoice INV\/1 was read/);
+  await assert.rejects(() => customer("standing", [["MATCH", { rows: [{ ...invoice, currency: null }] }]]), /no currency was read for invoice INV\/1/);
+  await assert.rejects(() => customer("exposure", [["HAS_OPPORTUNITY", { rows: [{ id: "7", amount: 1, probability: 0.5 }] }], ["MATCH", { rows: [{ id: null }] }]]), /no currency was read for deal 7/);
+  await assert.rejects(() => customer("attention", [["a.res_model = 'res.partner'", { rows: [{ id: "5", title: "Call" }] }], ["MATCH", { rows: [{ id: null }] }]]), /no due date on activity 5 was read/);
+  const head = { companyId: "42", company: "Acme", active: true };
+  const group = (up, down) => customer("group", [["SUBSIDIARY_OF", { rows: [up] }], ["HAS_SUBSIDIARY]", { rows: down }]]);
+  await assert.rejects(() => group({ ...head, active: null }, []), /whether Acme is archived was not read/);
+  await assert.rejects(() => group({ ...head, parentId: "1", parent: "Top" }, []), /whether Top is archived was not read/);
+  await assert.rejects(() => group(head, [{ id: "43", name: "Acme UK" }]), /whether Acme UK is archived was not read/);
+  const deal = (row) => instance(OdooLead, { id: "7" }, stubGateway([["MATCH", { rows: [row] }]])).isSlipping({ asOf: "2026-06-27" });
+  await assert.rejects(() => deal({ status: "paused", closeOn: "2026-06-01" }), /no status was read/);
+  await assert.rejects(() => deal({ status: "open", closeOn: "soon" }), /no close date on deal 7 was read/);
+  assert.equal((await deal({ status: "open", closeOn: null })).slipping, false);
+  const owedToUs = { name: "INV/1", amount_residual: 5, currency: "USD", invoice_date_due: "2026-06-01", move_type: "out_invoice", state: "posted" };
+  const one = (over) => instance(OdooInvoice, { ...owedToUs, ...over }, stubGateway([])).isOverdue({ asOf: "2026-06-27" });
+  await assert.rejects(() => one({ invoice_date_due: null }), /no due date on INV\/1 was read/);
+  await assert.rejects(() => one({ currency: null }), /no currency was read for INV\/1/);
+  for (const over of [{ state: "held" }, { move_type: "loan" }]) await assert.rejects(() => one(over), /is not one this method knows/);
+});
+
 test("no answer from a read that failed or was cut short", async () => {
   const methods = [...["standing", "exposure", "attention", "group"].map((m) => [OdooCustomer, m]), ...["isSlipping", "customerStanding"].map((m) => [OdooLead, m])];
-  const row = { id: "1", customerId: "1", foundId: "1", companyId: "1" };
+  const row = { id: "1", customerId: "1", foundId: "1", companyId: "1", active: true };
   for (const [Cls, method] of methods) {
     const ask = (answer, self = { id: "42" }) => instance(Cls, self, stubGateway([["MATCH", answer]]))[method]();
     for (const warning of ["PRODUCER_ERROR: Odoo answered 500", "PARTIAL_RESULT: 20 pages were read", "COMPUTE_FAILED: currency on 1 record", "FILTER_REJECTED: state", "UNLINKED_CHILDREN: 1 entry has no id",
-      "REDUCTION_FAILED: max", "FIELDS_WITHHELD: amount_residual", "PROPERTY_NOT_STORED: amount_residual", "COMPARED_PROPERTY_ABSENT: i.amount_residual"]) {
+      "REDUCTION_FAILED: max", "FIELDS_WITHHELD: amount_residual", "PROPERTY_NOT_STORED: amount_residual", "COMPARED_PROPERTY_ABSENT: i.amount_residual",
+      "AMBIGUOUS_LABEL: nothing was fetched", "STALE_COPY: read last week", "RESTRICTED_AT_SOURCE: one company", "PARTIAL_RESULT: NOT_FOUND — producer 'activitiesAll' (activitySearchRead): HTTP 404", "SOMETHING_NEW: said by a later engine"]) {
       for (const rows of [[row], []]) await assert.rejects(() => ask({ rows, warnings: [warning] }), /could not be read in full/, method);
     }
+    await assert.rejects(() => ask({ warnings: [] }), /could not be read/, method);
     if (method !== "isSlipping") await assert.rejects(() => ask({ rows: Array.from({ length: 512 }, () => row) }), /more than 511 records/, method);
     await assert.rejects(() => ask({ rows: [row] }, {}), /not an Odoo record/, method);
   }
@@ -198,7 +223,16 @@ test("asOf is a day, and today's when left out", async () => {
   const i = (args) => instance(OdooInvoice, { name: "INV/1", amount_residual: 1, currency: "USD", invoice_date_due: "2026-06-20", move_type: "out_invoice", state: "posted" }, stubGateway([])).isOverdue(args);
   assert.equal((await i()).asOf, new Date().toISOString().slice(0, 10));
   assert.equal((await i({})).asOf, new Date().toISOString().slice(0, 10));
-  await assert.rejects(() => i({ asOf: "last week" }), /asOf must be a day/);
+  for (const asOf of ["last week", "2026-06-31", "2026-13-01", "2026-06-00"]) await assert.rejects(() => i({ asOf }), /asOf must be a day/, asOf);
+  assert.equal((await i({ asOf: "2028-02-29" })).asOf, "2028-02-29");
+});
+
+test("a cost note beside a whole read does not refuse the answer", async () => {
+  const rows = [{ id: "1", number: "INV/1", currency: "USD", owed: 5, dueOn: "2026-06-01" }];
+  for (const note of ["FILTERED_IN_GRAPH: a filter ran in the graph", "AGGREGATE_NOT_PUSHED: folded in the graph", "EMPTY_NOT_KEPT: asked again next time", "These rows span 2 different `currency` values (USD, EUR)."]) {
+    const s = await instance(OdooCustomer, { id: "42" }, stubGateway([["HAS_ANY_INVOICE", { rows, warnings: [note] }]])).standing({ asOf: "2026-06-27" });
+    assert.equal(s.standing, "in-arrears", note);
+  }
 });
 
 test("only a posted customer invoice with something left to pay is owed to us", async () => {
@@ -209,7 +243,8 @@ test("only a posted customer invoice with something left to pay is owed to us", 
     assert.deepEqual([i.overdue, i.daysOverdue, i.owed.amount], [false, 0, 0], JSON.stringify(over));
     assert.match(i.reason, reason);
   }
-  assert.deepEqual([(await ask({ invoice_date_due: "2026-06-27" })).overdue, (await ask({ invoice_date_due: null })).overdue], [false, false]);
+  assert.equal((await ask({ invoice_date_due: "2026-06-27" })).overdue, false);
+  assert.equal((await ask({ invoice_date_due: null, state: "draft" })).overdue, false);
   for (const field of ["move_type", "state", "amount_residual"]) await assert.rejects(() => ask({ [field]: undefined }), /returns the whole invoice/, field);
 });
 

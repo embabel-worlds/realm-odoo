@@ -54,9 +54,13 @@ and a customer, deal or invoice it is called on is not read again after it.
 Value objects: `Money` is `{ amount, currency }`, and a set of them is one per currency, never
 added across currencies. A `Standing` is `{ standing, reasons, … }`. Invoice and activity dates are
 business days, and chatter dates are UTC. A method whose read did not complete throws, naming what
-failed, rather than answer from part of the data. So does one missing an amount, a
-probability or a status it needs, one whose record is not in Odoo, and one whose
+failed, rather than answer from part of the data. So does one missing an amount, a currency, a
+probability, a due date, a flag or a status it needs, one whose record is not in Odoo, and one whose
 record names another (a deal's customer, a company's parent) that could not be read.
+
+So "none" is said only of a partner or deal Odoo has: every read starts from its row. An Odoo without the
+Invoicing app has no invoices to read, and Worlds gives no warning of it, so there every partner's
+standing is good and nothing is owed.
 
 ## Commands
 

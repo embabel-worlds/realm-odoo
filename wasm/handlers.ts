@@ -21,7 +21,7 @@
  */
 import { OdooCustomerCommands, OdooLeadCommands } from "./commands.ts";
 import { Entity, Reads } from "@embabel/realm-types";
-import { amount, asOfDay, CAP, daysBetween, money, num, read, text, uncapped, yes } from "./read.ts";
+import { amount, asOfDay, CAP, currencyOf, day, daysBetween, flag, money, num, read, text, uncapped } from "./read.ts";
 import type { Row } from "./read.ts";
 
 /* A partner by id, through the door that reaches every partner, companies and people alike. */
@@ -73,8 +73,9 @@ const places = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(Math.
 const said = (ms: Money[]) => ms.map((m) => `${places(m.amount)} ${m.currency ?? ""}`.trim()).join(" and ");
 
 /* What an invoice still owes, and what a deal is worth. */
-const owed = (r: Row): Money => ({ amount: amount(r.owed, `amount owed on invoice ${text(r.number) ?? text(r.id)}`), currency: text(r.currency) });
-const worth = (r: Row): Money => ({ amount: amount(r.amount, `expected revenue on deal ${text(r.id)}`), currency: text(r.currency) });
+const invoiceNamed = (r: Row): string => `invoice ${text(r.number) ?? text(r.id)}`;
+const owed = (r: Row): Money => ({ amount: amount(r.owed, `amount owed on ${invoiceNamed(r)}`), currency: currencyOf(r.currency, invoiceNamed(r)) });
+const worth = (r: Row): Money => ({ amount: amount(r.amount, `expected revenue on deal ${text(r.id)}`), currency: currencyOf(r.currency, `deal ${text(r.id)}`) });
 
 /** An Odoo id as the graph holds it (text) and as Odoo's own fields hold it (an integer). */
 function ids(value: unknown): { text: string; int: number } {
@@ -97,11 +98,11 @@ function linked(rows: Row[], id: string, what: string, record: string): Row[] {
  * overdue once its due date is before today. In arrears is at least one overdue invoice.
  */
 function standingOf(rows: Row[], asOf: string): Standing {
-  const unpaid = rows.map((r) => ({ number: text(r.number), dueOn: text(r.dueOn), owed: owed(r) }));
+  const unpaid = rows.map((r) => ({ number: text(r.number), dueOn: day(r.dueOn, `due date on ${invoiceNamed(r)}`), owed: owed(r) }));
   const overdue = unpaid
-    .filter((i) => i.dueOn !== null && i.dueOn < asOf)
-    .map((i) => ({ ...i, daysOverdue: daysBetween(i.dueOn as string, asOf) }))
-    .sort((a, b) => (a.dueOn as string).localeCompare(b.dueOn as string));
+    .filter((i) => i.dueOn < asOf)
+    .map((i) => ({ ...i, daysOverdue: daysBetween(i.dueOn, asOf) }))
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   const outstanding = perCurrency(unpaid.map((i) => i.owed));
   const arrears = perCurrency(overdue.map((i) => i.owed));
   const since = overdue[0]?.dueOn ?? null;
@@ -199,9 +200,9 @@ export class OdooCustomer extends OdooCustomerCommands {
     const all = [
       ...uncapped(own, "this partner's activities").map((r) => ({ r, on: "partner" as const })),
       ...uncapped(onDeals, "the activities on this partner's deals").map((r) => ({ r, on: "deal" as const })),
-    ].map(({ r, on }) => ({ id: text(r.id), title: text(r.title), kind: text(r.kind), dueOn: text(r.dueOn), owner: text(r.owner), on, record: text(r.recordName) }))
-      .sort((a, b) => (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999") || Number(a.id) - Number(b.id));
-    const overdue = all.filter((f) => f.dueOn !== null && f.dueOn < asOf);
+    ].map(({ r, on }) => ({ id: text(r.id), title: text(r.title), kind: text(r.kind), dueOn: day(r.dueOn, `due date on activity ${text(r.id)}`), owner: text(r.owner), on, record: text(r.recordName) }))
+      .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || Number(a.id) - Number(b.id));
+    const overdue = all.filter((f) => f.dueOn < asOf);
     return {
       pickedUp: all.length > 0,
       openFollowUps: all.length,
@@ -227,25 +228,25 @@ export class OdooCustomer extends OdooCustomerCommands {
     /* Two reads: the parent is optional, and a company with no parent must still answer with its subsidiaries. */
     const up = await read(this.gateway, "this company's parent",
       `${COMPANY} OPTIONAL MATCH (c:OdooCustomer)-[:SUBSIDIARY_OF]->(p:OdooCustomer)
-       RETURN c.id AS companyId, c.name AS company, c.website AS website, c.archived AS archived, c.parentCompanyId AS filedUnder,
-              p.id AS parentId, p.name AS parent, p.archived AS parentArchived LIMIT ${CAP}`, { id });
+       RETURN c.id AS companyId, c.name AS company, c.website AS website, c.active AS active, c.parentCompanyId AS filedUnder,
+              p.id AS parentId, p.name AS parent, p.active AS parentActive LIMIT ${CAP}`, { id });
     if (up.length === 0) throw new Error(`${text(this.name) ?? this.id} is not a company Odoo knows, so it has no group`);
     const head = up[0];
     const filedUnder = text(head.filedUnder);
     if (filedUnder !== null && text(head.parentId) === null) throw new Error(`${text(head.company)}'s parent, company ${filedUnder}, could not be read, so its group is not known`);
     const down = await read(this.gateway, "this company's subsidiaries",
       `${COMPANY} MATCH (c:OdooCustomer)-[:HAS_SUBSIDIARY]->(s:OdooCustomer)
-       RETURN s.id AS id, s.name AS name, s.website AS website, s.relationship AS relationship, s.archived AS archived
+       RETURN s.id AS id, s.name AS name, s.website AS website, s.relationship AS relationship, s.active AS active
        ORDER BY name, id LIMIT ${CAP}`, { id });
     return {
-      company: { id: text(head.companyId), name: text(head.company), website: text(head.website), archived: yes(head.archived) },
-      parent: text(head.parentId) === null ? null : { id: text(head.parentId), name: text(head.parent), archived: yes(head.parentArchived) },
+      company: { id: text(head.companyId), name: text(head.company), website: text(head.website), archived: !flag(head.active, `whether ${text(head.company)} is archived`) },
+      parent: text(head.parentId) === null ? null : { id: text(head.parentId), name: text(head.parent), archived: !flag(head.parentActive, `whether ${text(head.parent)} is archived`) },
       subsidiaries: uncapped(down, "this company's subsidiaries").map((r) => ({
         id: text(r.id),
         name: text(r.name),
         website: text(r.website),
         relationship: text(r.relationship),
-        archived: yes(r.archived),
+        archived: !flag(r.active, `whether ${text(r.name)} is archived`),
       })),
     };
   }
@@ -277,8 +278,9 @@ export class OdooLead extends OdooLeadCommands {
     if (rows.length === 0) throw new Error(`deal ${this.id} is not in Odoo`);
     const d = rows[0];
     const status = text(d.status);
-    if (status === null) throw new Error(`no status was read for deal ${this.id}, so whether it slipped is not known`);
-    const closeOn = text(d.closeOn)?.slice(0, 10) ?? null;
+    if (status === null || !["open", "won", "lost", "archived"].includes(status)) throw new Error(`no status was read for deal ${this.id}, so whether it slipped is not known`);
+    /* Empty is an answer here: Odoo lets an open deal have no expected close date. */
+    const closeOn = text(d.closeOn) === null ? null : day(d.closeOn, `close date on deal ${this.id}`);
     const past = status === "open" && closeOn !== null ? daysBetween(closeOn, asOf) : 0;
     const stageSince = text(d.stageSince);
     const lastNoteAt = text(d.lastNoteAt);
@@ -305,6 +307,7 @@ export class OdooLead extends OdooLeadCommands {
    * The standing of this deal's customer, by the rule OdooCustomer.standing() applies: good, or in
    * arrears when an invoice made out to the deal's partner is past its due date unpaid, with how
    * much per currency and since when. Whether we are selling more to a customer who has not paid.
+   * A deal filed on a person gives that person's standing, not their company's.
    * asOf (YYYY-MM-DD) is today's UTC day when left out. Refused for a deal with no customer.
    */
   @Reads()
@@ -346,23 +349,27 @@ export class OdooInvoice extends Entity {
   @Reads()
   async isOverdue(args?: { asOf?: string }) {
     const asOf = asOfDay(args?.asOf);
-    const dueOn = text(this.invoice_date_due)?.slice(0, 10) ?? null;
     const kind = text(this.move_type);
     const state = text(this.state);
     const residual = num(this.amount_residual);
     if (kind === null || state === null || residual === null) {
       throw new Error(`cannot say whether ${text(this.name) ?? "this invoice"} is overdue: the object lacks its move_type, state or amount_residual; find it with a query that returns the whole invoice`);
     }
+    if (!["draft", "posted", "cancel"].includes(state) || !["entry", "out_invoice", "out_refund", "in_invoice", "in_refund", "out_receipt", "in_receipt"].includes(kind)) {
+      throw new Error(`cannot say whether ${text(this.name) ?? "this invoice"} is overdue: Odoo's move_type ${kind} or state ${state} is not one this method knows`);
+    }
     const why = kind !== "out_invoice" ? `it is not a customer invoice (${kind})` : state !== "posted" ? `it is not posted (${state})` : residual <= 0 ? "it is fully paid" : null;
+    /* Odoo dates every invoice it posts, so one still owed without a due date was not read. A draft may have none. */
+    const dueOn = why === null ? day(this.invoice_date_due, `due date on ${text(this.name) ?? "this invoice"}`) : text(this.invoice_date_due)?.slice(0, 10) ?? null;
     const late = why === null && dueOn !== null ? daysBetween(dueOn, asOf) : 0;
     return {
       number: text(this.name),
       overdue: late > 0,
       daysOverdue: Math.max(0, late),
       dueOn,
-      owed: { amount: why === null ? money(residual) : 0, currency: text(this.currency) },
+      owed: { amount: why === null ? money(residual) : 0, currency: why === null ? currencyOf(this.currency, text(this.name) ?? "this invoice") : text(this.currency) },
       reason: why !== null ? `nothing is owed to us on it: ${why}` : late > 0 ? `still owed, ${late} day${late === 1 ? "" : "s"} past its due date, ${dueOn}`
-        : dueOn === null ? "still owed, with no due date" : `still owed, due on ${dueOn}`,
+        : `still owed, due on ${dueOn}`,
       asOf,
     };
   }

@@ -36,15 +36,16 @@ const deals = await q(
 | "Has anybody picked X up? any follow-ups?" | `await c.attention()` | `pickedUp`, the follow-ups still to do on the company and its deals, overdue ones |
 | "Who is X's parent? its subsidiaries?" | `await c.group()` | `parent` (null at the top) and direct `subsidiaries`, archived ones marked |
 | "Is deal D slipping?" | `await l.isSlipping()` | `slipping`, `daysPastExpectedClose`, stage and days in stage |
-| "Are we selling to a customer who hasn't paid?" | `await l.customerStanding()` | the deal's customer's standing; refused when the deal has no customer |
+| "Are we selling to a customer who hasn't paid?" | `await l.customerStanding()` | the deal's customer's standing; refused when the deal has no customer. A deal filed on a person gives that person's standing: find their company (`c.commercialPartnerId`) and ask it too |
 | "D's weighted value?" | read `l.amount`, `l.probability` and `l.currency` | no method: amount × probability, a fraction 0 to 1 |
 | "Is invoice N overdue?" | find `(b:OdooBook {scope:'all'})-[:HAS_ANY_INVOICE]->(i:OdooInvoice) WHERE i.name = $n`, then `await i.isOverdue()` | `overdue`, `daysOverdue`, `owed`, `reason`; never overdue unless it is still owed to us |
 
-Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today.
+Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today. Only the day changes: what is owed, stages and follow-ups are always as they are now, so a past day does not say how things stood then.
 
 ## Rules
 
 - Money stays per currency. Read figures from the methods; do not recompute.
 - A method that cannot read everything it needs is refused, and the refusal may not say why: a record that isn't there, a source that failed, or more than 511 invoices or deals. Say that it could not be answered; `OdooAccountSnapshot` gives one company's totals whatever their number.
+- If the company does its invoicing outside Odoo, nothing is owed here and every standing is good. Say so rather than call the customer paid up.
 - Questions across the whole CRM (pipeline totals, rankings) are the realm's views (`view_run`).
 - `c.addNote(...)`, `c.scheduleFollowUp(...)`, `c.bookCall(...)`, `l.scheduleFollowUp(...)` and `l.update(...)` don't work yet: they are refused before anything is sent. The operations are `partnerMessagePost`, `partnerActivitySchedule`, `calendarEventCreate`, `leadActivitySchedule` and `leadWrite`. Without `context: {no_mail_to_attendees: true}`, `calendarEventCreate` emails the attendees; ask a person before it, and before overwriting a deal.

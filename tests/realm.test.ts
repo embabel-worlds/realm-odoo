@@ -85,9 +85,11 @@ describe("the methods", () => {
 describe("apis/apis.yml", () => {
   // JSON-2 is POST throughout, and a POST not listed counts as a write: the host then refuses a
   // @Reads() method whose producer calls it. An operation in neither list is not offered at all.
-  it("lists every operation, and as a write exactly those that declare an effect", () => {
+  it("lists every operation, and as a read only the searches the @Reads() methods use", () => {
     const [entry] = parse(apis);
-    expect([...entry["write-operation-ids"]].sort()).toEqual([...writes].sort());
+    expect([...entry["operation-ids"]].sort()).toEqual(
+      ["activitySearchRead", "invoicesSearchRead", "leadsSearchRead", "messagesSearchRead", "partnersSearchRead"]);
+    expect(entry["write-operation-ids"]).toEqual(expect.arrayContaining(writes));
     expect([...entry["operation-ids"], ...entry["write-operation-ids"]].sort()).toEqual(Object.keys(operations).sort());
   });
 });
