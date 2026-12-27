@@ -3,7 +3,7 @@
   "info": {
     "title": "Odoo JSON-2: the writes (curated)",
     "version": "1.0",
-    "description": "The operations of Odoo's JSON-2 API that change Odoo. realm.ts declares this document twice: as `odoorecords`, whose operations add a note or a follow-up and can also be called directly, and as `odooasked`, whose operations the owner is asked about every time and only this realm's methods can call."
+    "description": "The operations of Odoo's JSON-2 API that change Odoo. realm.ts declares them as the API `odoowrites`, which only this realm's methods can call. The owner is asked every time about those that say `approval: always`."
   },
   "servers": [
     {

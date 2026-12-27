@@ -42,8 +42,7 @@ const odoo = {
   leadWrite: async () => true,
 };
 const gateway = {
-  odoorecords: odoo,
-  odooasked: odoo,
+  odoowrites: odoo,
   // One row that serves as the customer and as the deal.
   realm: { query: async () => ({ rows: [{ name: "Acme Corporation", probability: 25 }] }) },
 };

@@ -56,7 +56,7 @@ Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today. Only t
 - `update` takes `probability` as a percent (65), while `l.probability` is a fraction (0.65). Its answer's `was` is what the fields held: tell the person.
 - `sendInvitation: true` has Odoo email the customer, once the owner approves. Give it only when the person asked for an invitation.
 - An answer with `requested` instead of `sent` means the call itself is held for the owner, a note included, and this call did nothing. `pending`: it waits. `approved`: it was done when they approved it, not now. `unknown`, for a booking or an update: what it asks for may still wait for the owner.
-- When a call fails, the error gives no reason. Nothing was sent if an argument was wrong (no text, a day that isn't `YYYY-MM-DD`, a `start` in another form, `probability` between 0 and 1, or under 100 in a stage that means won, an assignee for a follow-up) or Odoo has no such record. A note or follow-up may still have gone out: look in Odoo.
+- When a call fails, the error gives no reason. Nothing was sent if an argument was wrong (no text, a day that isn't `YYYY-MM-DD`, a `start` in another form, `probability` between 0 and 1, or under 100 in a stage that means won, an assignee for a follow-up), Odoo has no such record, or `ODOO_API_KEY` isn't set under Settings → Keys. A note or follow-up may still have gone out: look in Odoo.
 
 ## Rules
 

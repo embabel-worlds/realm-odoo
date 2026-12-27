@@ -1,13 +1,13 @@
 /*
  * What can be done to an Odoo customer or deal. The types in handlers.ts extend these classes. Each
- * command calls one operation of apis/odoo-writes.json, of the API `odoorecords` for a note or a follow-up or
- * `odooasked` for a call or a change to a deal. realm.ts declares both. An operation's fields go under `body`.
+ * command calls one operation of apis/odoo-writes.json, which realm.ts declares as the API `odoowrites` and only
+ * these methods can call. An operation's fields go under `body`.
  *
  * `bookCall` and `update` ask the owner every time, because their operations say `approval: always`. The
  * host then answers the call at once with the request it made, not with Odoo's answer, so what a command
  * returns says which of the two it is. The owner decides from the request alone, and an id says little,
  * so these two put in `context`, where Odoo ignores what it doesn't know, what they read of the record.
- * Nothing but these methods can call `odooasked`, so nobody else can write those words.
+ * As only these methods can call the operations, nobody else can write those words.
  */
 import { Entity, Reads } from "@embabel/realm-types";
 import { CAP, DEAL, PARTNER, num, read, text } from "./read.ts";
@@ -97,8 +97,7 @@ interface Neighbor {
 type Answer = Record<string, unknown> | unknown[] | boolean | null;
 /* The gateway these commands call; `this.gateway` is untyped in a realm's own classes. */
 type Operations = Record<string, (args: { body: object }) => Promise<Answer>>;
-const odoo = (gateway: unknown) => (gateway as { odoorecords: Operations }).odoorecords;
-const asked = (gateway: unknown) => (gateway as { odooasked: Operations }).odooasked;
+const odoo = (gateway: unknown) => (gateway as { odoowrites: Operations }).odoowrites;
 const kg = (gateway: unknown) => (gateway as { kg: { neighbors(args: unknown): Promise<Neighbor[]> } }).kg;
 
 const textOf = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
@@ -240,7 +239,7 @@ export class OdooCustomerCommands extends Navigable {
     const id = odooId(this.id);
     const c = await record(this.gateway, "this customer", `${PARTNER} RETURN c.name AS name, c.email AS email LIMIT ${CAP}`, id);
     const email = text(c.email);
-    return created(await asked(this.gateway).calendarEventCreate({
+    return created(await odoo(this.gateway).calendarEventCreate({
       body: {
         vals_list: [{
           start: odooDateTime(start),
@@ -304,7 +303,7 @@ export class OdooLeadCommands extends Navigable {
       becomes,
       was,
     };
-    const ask = async (context: object) => outcome(await asked(this.gateway).leadWrite({ body: { ids: [id], vals, context } }));
+    const ask = async (context: object) => outcome(await odoo(this.gateway).leadWrite({ body: { ids: [id], vals, context } }));
     /* `was` also tells this change from an earlier one to the same values, which the host would answer with that one's request. */
     let answer = await ask(context);
     /* Such a one was approved and written, and the deal has changed back since: this is another change, so it says so. */

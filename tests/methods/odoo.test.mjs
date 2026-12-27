@@ -306,10 +306,10 @@ test("an invoice is overdue once its due date is before asOf", async () => {
   assert.deepEqual([i.overdue, i.daysOverdue, i.owed], [true, 7, { amount: 12.5, currency: "USD" }]);
 });
 
-test("the commands run as the host builds them, and call the APIs realm.ts declares for them", async () => {
+test("the commands run as the host builds them, and call the API realm.ts declares for them", async () => {
   const g = stubGateway([["HAS_PARTNER", { rows: [{ name: "Acme Corp", email: "ap@acme.example" }] }], ["HAS_ANY_LEAD", { rows: [{ name: "Renewal", probability: 25 }] }]], { __apis: {
-    odoorecords: { partnerMessagePost: [91], partnerActivitySchedule: [92], leadActivitySchedule: [94] },
-    odooasked: { calendarEventCreate: { held: true, request: "req_1", status: "pending", note: "waits" }, leadWrite: true },
+    odoowrites: { partnerMessagePost: [91], partnerActivitySchedule: [92], leadActivitySchedule: [94],
+      calendarEventCreate: { held: true, request: "req_1", status: "pending", note: "waits" }, leadWrite: true },
     kg: { neighbors: [{ id: "n", label: "OdooLead", hops: 1 }] },
   } });
   const c = instance(OdooCustomer, { id: "42" }, g);
@@ -320,7 +320,7 @@ test("the commands run as the host builds them, and call the APIs realm.ts decla
   const d = instance(OdooLead, { id: "7" }, g);
   assert.equal((await d.scheduleFollowUp({ summary: "x", due: "2026-12-01" })).id, 94);
   assert.equal((await d.update({ probability: 50 })).sent, true);
-  assert.deepEqual(g.sent.filter((s) => s.api).map((s) => s.api), ["odoorecords.partnerMessagePost", "odoorecords.partnerActivitySchedule", "odooasked.calendarEventCreate", "kg.neighbors", "odoorecords.leadActivitySchedule", "odooasked.leadWrite"]);
+  assert.deepEqual(g.sent.filter((s) => s.api).map((s) => s.api), ["odoowrites.partnerMessagePost", "odoowrites.partnerActivitySchedule", "odoowrites.calendarEventCreate", "kg.neighbors", "odoowrites.leadActivitySchedule", "odoowrites.leadWrite"]);
   assert.deepEqual(g.sent[0].args, { body: { ids: [42], body: "called them", message_type: "comment" } });
   assert.deepEqual(g.sent.find((s) => s.api === "kg.neighbors").args, { id: "42", hops: 2 });
   assertOwnReads(g);

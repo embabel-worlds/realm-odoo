@@ -9,8 +9,8 @@ const now = { customer_id: 42, customer: "Wayne Corp", status: "open", currency:
 const bare = { customer_id: null, customer: null, status: "lost", currency: "USD", name: "Bare", stage_id: null, stage: null, expected_revenue: 0, probability: 0, date_deadline: null, user_id: null, owner: null, priority: null };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function lead(odoorecords: Record<string, (args: any) => any>, rows: object[] = [now]) {
-  return entityForTest(OdooLead, { id: "4054", title: "Named by the caller" }, { odoorecords, odooasked: odoorecords, realm: { query: async ({ cypher, params }: { cypher: string; params: { id: unknown } }) => {
+function lead(odoowrites: Record<string, (args: any) => any>, rows: object[] = [now]) {
+  return entityForTest(OdooLead, { id: "4054", title: "Named by the caller" }, { odoowrites, realm: { query: async ({ cypher, params }: { cypher: string; params: { id: unknown } }) => {
     const by = /WHERE l\.(stage_id|user_id) = /.exec(cypher)?.[1];
     return { rows: by ? [others[by + params.id]].filter(Boolean) : rows };
   } } });

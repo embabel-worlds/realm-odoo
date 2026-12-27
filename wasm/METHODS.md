@@ -73,9 +73,10 @@ realm's write operations. `neighbors()` only reads, and says so.
   `approval: always`. They return at once with `sent: false` and `status: "pending"`; nothing is sent until
   the owner approves. The same call made again says what became of it and never sends twice; if nobody
   answered in three days, it asks again.
-- Nothing else can call those two operations: `realm.ts` gives their API, `odooasked`, a `credential` and no
-  `tokenEnv`, and Worlds then offers it to this realm's own code alone. So what the request says is what the method read.
-- Both read the record first, and put its name (for a deal also its customer, and what the fields hold and will
+- Nothing else can call the operations: `realm.ts` gives their API, `odoowrites`, a `credential` and no `tokenEnv`,
+  and Worlds then offers it to this realm's own code alone. So a method decides which fields are sent, and what a
+  request says of a record is what the method read.
+- `bookCall` and `update` read the record first, and put its name (for a deal also its customer, and what the fields hold and will
   hold) in `context`, so the owner can tell what they are asked about. Odoo ignores what it doesn't know there. The record is read by its id,
   never taken from the object, whose fields the caller supplies.
 - `update` takes only the fields whose old value the realm reads. The old values also tell one request

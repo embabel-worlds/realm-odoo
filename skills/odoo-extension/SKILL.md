@@ -50,9 +50,9 @@ first. An operation in neither list is not offered at all.
 
 An operation that changes Odoo goes in `apis/odoo-writes.json` instead, never in both, and under
 `writeOperationIds` in `realm.ts`, because a method may call only an API declared there. Say what it changes in
-`x-embabel-effect`. List one the owner must be asked about every time (`approval: "always"`) under `odooasked`, whose
-operations only the methods can call, and any other under `odoorecords`. A method that asks reads the record's name and
-puts it in the request, since the owner can't tell a record by its id. Worlds checks this document more strictly: a `requestBody` holds only `content`, and a schema only `type`, `description`, `properties`, `required`,
+`x-embabel-effect`, with `approval: "always"` if the owner must be asked every time. Only the methods can call it, so
+add one that does. A method that asks reads the record's name and puts it in the request, since the owner can't tell a
+record by its id. Worlds checks this document more strictly: a `requestBody` holds only `content`, and a schema only `type`, `description`, `properties`, `required`,
 `items` and `enum`. One operation it refuses stops the whole realm, reads included, so run `npm test`.
 
 **Declare the filters the domain can express (`pushdown:`).** A domain is a list of triples and no

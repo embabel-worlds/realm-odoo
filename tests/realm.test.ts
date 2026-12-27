@@ -36,7 +36,7 @@ const declaredTypes: Json[] = parse(types);
 
 describe("realm.ts", () => {
   // Beside a realm.ts the host reads none of this from realm.yml.
-  it("says what realm.yml says, and beside it only the APIs and their credential", () => {
+  it("says what realm.yml says, and beside it only the API and its credential", () => {
     const { apis: _, credentials: __, ...metadata } = realm;
     expect(metadata).toEqual(parse(realmYaml));
   });
@@ -46,30 +46,22 @@ describe("realm.ts", () => {
     expect(declaredTypes.map((type) => type.name)).toEqual(expect.arrayContaining(Object.keys(handlers)));
   });
 
-  it("declares the writes under a name that is not the realm's own, which its methods could not call", () => {
+  // With a tokenEnv Worlds would offer the operations for direct calls too: then the caller decides which fields are
+  // sent, and no method fills in the words the owner reads.
+  it("keeps the five writes to the methods, by naming a credential and no tokenEnv", () => {
     expect(realm.apis).toEqual({
-      odoorecords: {
-        url: "apis/odoo-writes.json", type: entry.type, auth: entry.auth, tokenEnv: entry["token-env"], operationIds: ["odooHealth"],
-        writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule"],
-      },
-      odooasked: {
+      odoowrites: {
         url: "apis/odoo-writes.json", type: entry.type, auth: entry.auth, credential: entry["token-env"], operationIds: ["odooHealth"],
-        writeOperationIds: ["calendarEventCreate", "leadWrite"],
+        writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule", "calendarEventCreate", "leadWrite"],
       },
     });
-    expect(Object.keys(realm.credentials)).toEqual([realm.apis.odooasked.credential]);
+    const { operationIds, writeOperationIds, credential } = realm.apis.odoowrites;
+    expect([...operationIds, ...writeOperationIds].sort()).toEqual(Object.keys(operations).sort());
+    expect(writeOperationIds).toEqual(declaringAnEffect());
+    expect(Object.keys(realm.credentials)).toEqual([credential]);
+    // A method can't call an API with the realm's own name.
     expect(Object.keys(realm.apis)).not.toContain(realm.name);
-    const { odoorecords, odooasked } = realm.apis;
-    expect(["odooHealth", ...odoorecords.writeOperationIds, ...odooasked.writeOperationIds].sort()).toEqual(Object.keys(operations).sort());
-  });
-
-  // With a tokenEnv Worlds offers an operation for direct calls too, and then no method fills in the words the owner reads.
-  it("keeps what the owner is asked about to the methods, by naming a credential and no tokenEnv", () => {
-    expect(realm.apis.odooasked).not.toHaveProperty("tokenEnv");
     expect(parse(apis).map((listed: Json) => listed.url)).toEqual(["odoo-json2.json"]);
-    // Both APIs read one document, so what keeps an operation out of the other is its list alone.
-    expect(realm.apis.odooasked.writeOperationIds).toEqual(declaringAnEffect().filter((id) => effectOf(id).approval));
-    expect(realm.apis.odoorecords.writeOperationIds).toEqual(declaringAnEffect().filter((id) => !effectOf(id).approval));
   });
 });
 
@@ -93,10 +85,9 @@ describe("the methods", () => {
   });
 
   it("call the operations realm.ts declares, under its name", () => {
-    const called = (by: string) => [...commandsSource.matchAll(new RegExp(`${by}\\(this\\.gateway\\)\\.(\\w+)\\(`, "g"))].map(([, id]) => id).sort();
-    expect(called("odoo")).toEqual([...realm.apis.odoorecords.writeOperationIds].sort());
-    expect(called("asked")).toEqual([...realm.apis.odooasked.writeOperationIds].sort());
-    expect(commandsSource).toMatch(/const odoo = .*\)\.odoorecords;\nconst asked = .*\)\.odooasked;/);
+    const called = [...commandsSource.matchAll(/odoo\(this\.gateway\)\.(\w+)\(/g)].map(([, id]) => id).sort();
+    expect(called).toEqual([...realm.apis.odoowrites.writeOperationIds].sort());
+    expect(commandsSource).toMatch(/const odoo = .*\)\.odoowrites;/);
   });
 
   it("walk edges and read properties the types declare", () => {

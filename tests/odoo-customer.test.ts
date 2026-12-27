@@ -3,8 +3,8 @@ import { OdooCustomer } from "../wasm/handlers";
 import { entityForTest } from "./realm-types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function customer(odoorecords: Record<string, (args: any) => any>, id: unknown = "12114", rows: object[] = [{ name: "Acme Corp", email: "ap@acme.example" }]) {
-  return entityForTest(OdooCustomer, { id: id as string, name: "Named by the caller" }, { odoorecords, odooasked: odoorecords, realm: { query: async () => ({ rows }) } });
+function customer(odoowrites: Record<string, (args: any) => any>, id: unknown = "12114", rows: object[] = [{ name: "Acme Corp", email: "ap@acme.example" }]) {
+  return entityForTest(OdooCustomer, { id: id as string, name: "Named by the caller" }, { odoowrites, realm: { query: async () => ({ rows }) } });
 }
 
 /** What the host answers in place of Odoo while a call is held for the owner, and once they decided. */

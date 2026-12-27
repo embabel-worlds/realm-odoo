@@ -22,39 +22,27 @@ export default defineRealm({
   host: "wasm",
   // Named as the variable apis/apis.yml reads, so one key set in Settings serves both.
   credentials: {
-    ODOO_API_KEY: { kind: "bearer", provider: "Odoo", description: "An Odoo API key, for booking calls and changing deals." },
+    ODOO_API_KEY: { kind: "bearer", provider: "Odoo", description: "An Odoo API key, for everything the methods write: notes, follow-ups, calls and changes to deals." },
   },
   /*
    * The operations the methods write with. A method may only call an API declared here, and not one with the
    * realm's own name; what only reads stays in apis/apis.yml, which says why.
    *
-   * `odoorecords` adds notes and follow-ups, and serves whoever calls them directly as well.
+   * It names a `credential` and no `tokenEnv`, and that keeps its operations to the methods: Worlds leaves such an
+   * API out of what can be called directly. So a method decides which fields are sent, and what a request says of
+   * the customer or the deal is what a method read from Odoo.
    *
-   * `odooasked` is what the owner is asked about every time. It names a `credential` and no `tokenEnv`, and that
-   * keeps its operations to the methods: Worlds leaves such an API out of what can be called directly. The
-   * request the owner reads says in words which deal or customer it is and what the deal's fields hold, and those
-   * words are true only because a method read them from Odoo.
-   *
-   * Both read one document, and each offers only the operations it lists. An API that lists writes has to list a
-   * read too, and only a GET counts as one. JSON-2 has none, so each lists Odoo's health check, which reads no
-   * record. No method calls it.
+   * An API that lists writes has to list a read too, and only a GET counts as one. JSON-2 has none, so it lists
+   * Odoo's health check, which reads no record. No method calls it.
    */
   apis: {
-    odoorecords: {
-      url: "apis/odoo-writes.json",
-      type: "openapi",
-      auth: "bearer",
-      tokenEnv: "ODOO_API_KEY",
-      operationIds: ["odooHealth"],
-      writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule"],
-    },
-    odooasked: {
+    odoowrites: {
       url: "apis/odoo-writes.json",
       type: "openapi",
       auth: "bearer",
       credential: "ODOO_API_KEY",
       operationIds: ["odooHealth"],
-      writeOperationIds: ["calendarEventCreate", "leadWrite"],
+      writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule", "calendarEventCreate", "leadWrite"],
     },
   },
 });

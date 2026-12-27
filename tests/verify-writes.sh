@@ -1,6 +1,6 @@
 #!/bin/sh
 # relentless-testing for realm-odoo's WRITE verbs: each one is called through the appliance's
-# gateway, directly or by its method, as an agent's routine calls it, then reconciled against Odoo directly, then
+# gateway by its method, as an agent's routine calls it, then reconciled against Odoo directly, then
 # undone through Odoo directly so the seeded book is the same afterwards as before. A leg that
 # writes and does not undo would leave the next reconciliation measuring this script, not the book.
 # The meeting and the change to the deal are held for the owner's approval, which the script gives: sign in as the owner.
@@ -22,12 +22,8 @@ check() { # name expected actual
 odoo() { # model method json
   curl -s -X POST "$ODOO/json/2/$1/$2" -H "Authorization: Bearer $ODOO_KEY" -H 'Content-Type: application/json' -d "$3"
 }
-# Through the appliance, the way a routine calls it. The auth flags are the positional parameters
-# set above, passed through after the operation and body.
-verb() { op=$1; body=$2; shift 2
-  curl -s -X POST "$APPLIANCE/api/v1/tools/odoorecords_$op" "$@" -H 'Content-Type: application/json' -d "$body"
-}
-# The two that ask can only be called by the methods, so those are called instead.
+# A method, through the appliance: only the methods can write. The auth flags are the positional parameters
+# set above, passed through after the method and body.
 method() { name=$1; body=$2; shift 2
   curl -s -X POST "$APPLIANCE/api/v1/tools/$name" "$@" -H 'Content-Type: application/json' -d "$body"
 }
@@ -42,9 +38,8 @@ PARTNER=$(odoo res.partner search_read '{"domain":[["customer_rank",">",0],["is_
 LEAD=$(odoo crm.lead search_read '{"domain":[["type","=","opportunity"]],"fields":["id"],"order":"id","limit":1}' | field "d[0]['id']")
 echo "== writes against customer $PARTNER and opportunity $LEAD, tagged $TAG =="
 
-echo "-- partnerMessagePost: an internal note"
-# message_post answers with the new message's id in a list, like every JSON-2 create.
-MSG=$(verb partnerMessagePost "{\"ids\":[$PARTNER],\"body\":\"$TAG\",\"message_type\":\"comment\"}" "$@" | field "(lambda r: r[0] if isinstance(r, list) else r)(d['result'])")
+echo "-- OdooCustomer.addNote: an internal note"
+MSG=$(method OdooCustomer_addNote "{\"self\":{\"id\":\"$PARTNER\"},\"args\":\"$TAG\"}" "$@" | field "d['result']['id']")
 ROW=$(odoo mail.message search_read "{\"domain\":[[\"id\",\"=\",$MSG]],\"fields\":[\"res_id\",\"message_type\",\"subtype_id\"]}")
 check "note is on the customer" "$PARTNER" "$(echo "$ROW" | field "d[0]['res_id']")"
 check "note is a comment" "comment" "$(echo "$ROW" | field "d[0]['message_type']")"
@@ -52,9 +47,9 @@ check "note is internal" "Note" "$(echo "$ROW" | field "d[0]['subtype_id'][1]")"
 odoo mail.message unlink "{\"ids\":[$MSG]}" >/dev/null
 
 for KIND in partner lead; do
-  if [ $KIND = partner ]; then ID=$PARTNER; MODEL=res.partner; else ID=$LEAD; MODEL=crm.lead; fi
-  echo "-- ${KIND}ActivitySchedule: a to-do on the $KIND"
-  ACT=$(verb ${KIND}ActivitySchedule "{\"ids\":[$ID],\"summary\":\"$TAG\",\"date_deadline\":\"2030-01-15\"}" "$@" | field "d['result'][0]")
+  if [ $KIND = partner ]; then ID=$PARTNER; MODEL=res.partner; TYPE=OdooCustomer; else ID=$LEAD; MODEL=crm.lead; TYPE=OdooLead; fi
+  echo "-- $TYPE.scheduleFollowUp: a to-do on the $KIND"
+  ACT=$(method ${TYPE}_scheduleFollowUp "{\"self\":{\"id\":\"$ID\"},\"args\":{\"summary\":\"$TAG\",\"due\":\"2030-01-15\"}}" "$@" | field "d['result']['id']")
   ROW=$(odoo mail.activity search_read "{\"domain\":[[\"id\",\"=\",$ACT]],\"fields\":[\"res_model\",\"res_id\",\"summary\",\"date_deadline\"]}")
   check "activity is on the $KIND" "$MODEL:$ID" "$(echo "$ROW" | field "d[0]['res_model']+':'+str(d[0]['res_id'])")"
   check "activity is due when asked" "2030-01-15" "$(echo "$ROW" | field "d[0]['date_deadline']")"
