@@ -105,6 +105,10 @@
                         "type": "string",
                         "description": "The attendee, by name and address, for whoever approves. Odoo ignores it."
                       },
+                      "when": {
+                        "type": "string",
+                        "description": "The start with its time zone, UTC, and the length, for whoever approves. Odoo ignores it."
+                      },
                       "no_mail_to_attendees": {
                         "type": "boolean",
                         "description": "true books it without Odoo emailing anyone."
@@ -113,6 +117,7 @@
                     "required": [
                       "invites",
                       "customer",
+                      "when",
                       "no_mail_to_attendees"
                     ]
                   }
@@ -220,7 +225,15 @@
                     "properties": {
                       "deal": {
                         "type": "string",
-                        "description": "The deal's title, for whoever approves the call. Odoo ignores it."
+                        "description": "The deal's title and whether it is open, won, lost or archived, for whoever approves the call. Odoo ignores it."
+                      },
+                      "customer": {
+                        "type": "string",
+                        "description": "Whose deal it is, for whoever approves the call. Odoo ignores it."
+                      },
+                      "becomes": {
+                        "type": "string",
+                        "description": "What the fields will hold, a stage or salesperson by name, for whoever approves the call. Odoo ignores it."
                       },
                       "was": {
                         "type": "string",
@@ -229,6 +242,8 @@
                     },
                     "required": [
                       "deal",
+                      "customer",
+                      "becomes",
                       "was"
                     ]
                   }

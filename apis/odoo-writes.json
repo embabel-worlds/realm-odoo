@@ -32,7 +32,7 @@
       "post": {
         "operationId": "partnerMessagePost",
         "summary": "Post an internal note on a customer's chatter",
-        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. `subtype_xmlid: mail.mt_note` keeps it internal: the customer never sees it and is never emailed. Colleagues who follow the customer and chose to hear of notes are told.",
+        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. Odoo makes it an internal note unless told otherwise, and this operation takes no `subtype_xmlid` to tell it: the customer never sees it and is never emailed. Colleagues who follow the customer and chose to hear of notes are told.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {
@@ -55,8 +55,7 @@
                 "required": [
                   "ids",
                   "body",
-                  "message_type",
-                  "subtype_xmlid"
+                  "message_type"
                 ],
                 "properties": {
                   "ids": {
@@ -76,13 +75,6 @@
                       "comment"
                     ],
                     "description": "Always `comment`. Odoo's own default is `notification`, which reads as a system event rather than something a person wrote."
-                  },
-                  "subtype_xmlid": {
-                    "type": "string",
-                    "enum": [
-                      "mail.mt_note"
-                    ],
-                    "description": "An internal note. Never `mail.mt_comment`, which emails followers."
                   }
                 }
               }
@@ -107,7 +99,7 @@
       "post": {
         "operationId": "partnerActivitySchedule",
         "summary": "Schedule a follow-up activity (a to-do) on a customer",
-        "description": "Creates follow-up work against a customer, due on a date, assigned to a person. Odoo's own scheduling method on the record, so no install-specific model id is needed. Without `user_id` the activity is unassigned. With one, Odoo tells that user, by email if that is how they are told, and makes them a follower.",
+        "description": "Creates follow-up work against a customer, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It is assigned to nobody and nobody is told: Odoo would email whoever it was assigned to, a customer's portal login included, so an assignee is given in Odoo.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {
@@ -151,10 +143,6 @@
                     "type": "string",
                     "description": "The due day, `YYYY-MM-DD`."
                   },
-                  "user_id": {
-                    "type": "integer",
-                    "description": "The Odoo user it is assigned to: a colleague's, never a customer's portal login, whom Odoo would email."
-                  },
                   "act_type_xmlid": {
                     "type": "string",
                     "description": "Activity type, e.g. mail.mail_activity_data_todo (to-do) or mail.mail_activity_data_call (call). Defaults to the model's default type."
@@ -185,7 +173,7 @@
       "post": {
         "operationId": "leadActivitySchedule",
         "summary": "Schedule a follow-up activity (a to-do) on a lead or opportunity",
-        "description": "Creates follow-up work against a lead or opportunity, due on a date, assigned to a person. Odoo's own scheduling method on the record, so no install-specific model id is needed. Without `user_id` the activity is unassigned. With one, Odoo tells that user, by email if that is how they are told, and makes them a follower.",
+        "description": "Creates follow-up work against a lead or opportunity, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It is assigned to nobody and nobody is told: Odoo would email whoever it was assigned to, a customer's portal login included, so an assignee is given in Odoo.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {
@@ -228,10 +216,6 @@
                   "date_deadline": {
                     "type": "string",
                     "description": "The due day, `YYYY-MM-DD`."
-                  },
-                  "user_id": {
-                    "type": "integer",
-                    "description": "The Odoo user it is assigned to: a colleague's, never a customer's portal login, whom Odoo would email."
                   },
                   "act_type_xmlid": {
                     "type": "string",

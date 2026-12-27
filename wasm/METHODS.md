@@ -75,12 +75,13 @@ realm's write operations. `neighbors()` only reads, and says so.
   answered in three days, it asks again.
 - Nothing else can call those two operations: `realm.ts` gives their API, `odooasked`, a `credential` and no
   `tokenEnv`, and Worlds then offers it to this realm's own code alone. So what the request says is what the method read.
-- Both read the record first, and put its name (for a deal also what the fields hold) in `context`, so the owner
-  can tell what they are asked about. Odoo ignores what it doesn't know there. The record is read by its id,
+- Both read the record first, and put its name (for a deal also its customer, and what the fields hold and will
+  hold) in `context`, so the owner can tell what they are asked about. Odoo ignores what it doesn't know there. The record is read by its id,
   never taken from the object, whose fields the caller supplies.
 - `update` takes only the fields whose old value the realm reads. The old values also tell one request
   from the next: without them the host would answer a later change to the same values with the request
-  approved for the first, and nothing would be written. A deal that holds the values already gives
+  approved for the first, and nothing would be written. If that happens all the same, because the deal has changed back, it
+  asks again and names the earlier request. A deal that holds the values already gives
   `unchanged`, and nobody is asked.
 - `probability` is Odoo's percent there, while a deal's own `probability` is a fraction, so a value between 0
   and 1 is refused.

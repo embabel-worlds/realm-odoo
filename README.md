@@ -132,7 +132,7 @@ methods, written in TypeScript in `wasm/`.
 | | `attention({asOf?})` | whether anybody has picked it up: what is scheduled on it and its deals, and what is overdue |
 | | `group()` | its parent company and the companies directly beneath it |
 | | `addNote(text)` | an internal note in the customer's history, at once; the customer never sees it |
-| | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a day, at once |
+| | `scheduleFollowUp({summary, due, note?, kind?})` | a to-do or a call to make, due on a day, at once |
 | | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer, no invitation unless asked; asks the owner first |
 | `OdooLead` | `isSlipping({asOf?})` | says whether an open deal is past its expected close date, with its stage and how long it has been quiet |
 | | `customerStanding({asOf?})` | the standing of the deal's customer |
@@ -176,16 +176,16 @@ stands. Only a request nobody answered in three days, or one that could not be s
 `bookCall` doesn't book the same call twice, even if it was deleted in Odoo since: to book it again on purpose, or
 after a no, change the title or the time. (If the customer's name or address changed in Odoo since, it does ask again.)
 
-The owner sees the customer's name and address, or the deal's title and what the fields hold, as this realm last
-read them from Odoo: a deal at most five minutes before, a customer fifteen. They are sent along in
-`context`, which Odoo ignores. A request's one line cuts a long value short; open the request to see all of it. A new
-stage or salesperson is shown by id.
+The owner sees the customer's name and address and the start in UTC, or the deal's title and customer and what the
+fields hold and will hold, as the method read them from Odoo when it was called. They are sent along in `context`,
+which Odoo ignores. A request's one line cuts a long value short; open the request to see all of it. A new stage or
+salesperson is named from the deals that have it, and shown as unknown, with its id, when none has.
 
-`update` asks again when the deal has changed since the last time it was asked, so the same values can be set
-again months later. An approved update is written as it was asked for, over whatever anybody wrote to those fields in the
-meantime; the others are left alone, except what Odoo moves itself. A stage that means won also sets the probability to
-100, puts an archived deal back and dates its closing; any other stage lets Odoo work out a probability it
-was working out itself; a probability of 100 dates the closing, and one below clears that date.
+`update` asks again when the deal has changed since the last time it was asked, even back to what it was, so the same
+values can be set again months later. After a yes it therefore answers `unchanged`, not `approved`. An approved update
+is written as it was asked for, over whatever anybody wrote to those fields in the meantime; the others are left
+alone, except what Odoo moves itself. A stage that means won also sets the probability to 100, puts an archived deal
+back and dates its closing; any other stage lets Odoo work out a probability it was working out itself; a probability of 100 dates the closing, and one below clears that date.
 
 Someone messaging the owner's assistant, or an agent with no authority to act, has any of them held for
 the owner first, and then sees that request (`requested`, `status`) instead. There `approved` means the call was
@@ -210,9 +210,11 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   that isn't named after the realm.
 
   `odoorecords` (`odoo-writes.json`) doesn't ask:
-  - `partnerMessagePost`: an internal note on a customer, in plain text. The customer never sees it.
+  - `partnerMessagePost`: an internal note on a customer, in plain text. The customer never sees it: the operation
+    takes no subtype, and without one Odoo makes it an internal note.
   - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
-    a day and optionally assigned to someone.
+    a day and assigned to nobody. Odoo emails whoever a follow-up is assigned to, a customer's portal login
+    included, so a person assigns it in Odoo.
 
   `odooasked` (`odoo-asked.json`) says `approval: always`: the owner is asked before every one, whoever calls the
   method and whatever they may do otherwise:
@@ -240,6 +242,7 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   - `odoo_calendarEventCreate` and `odoo_leadWrite` are gone, and a routine that calls one fails: use `bookCall` and
     `update`. They book for one customer and change only the fields above.
   - Notes and follow-ups now begin with `odoorecords_` instead of `odoo_`. A routine that calls an old name fails.
+    A follow-up no longer takes `user_id`: assign it in Odoo.
   - An agent's authority that names an old one no longer covers anything, and its default applies instead. An agent
     that was to ask before `odoo_partnerMessagePost`, `odoo_partnerActivitySchedule` or
     `odoo_leadActivitySchedule`, or never to call it, may now write notes and follow-ups at once if its default is
@@ -257,9 +260,8 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   account, "— Chaser (an agent)" on its own; a follow-up without a `note` says nothing. Written by a method they
   don't say it, so give the realm a key of a user of its own if readers should tell them from a person's.
 
-  **Who hears of it.** Not the customer, for a note or a follow-up, with one exception: a follow-up assigned to
-  a customer's portal login is announced to them. A colleague hears of a follow-up assigned to them, and
-  of a note if they follow the customer and chose to hear of notes. Somebody put on a deal hears of that. The
+  **Who hears of it.** Not the customer, for a note or a follow-up. A colleague hears of a note if they follow
+  the customer and chose to hear of notes. Somebody put on a deal hears of that. The
   customer hears of a meeting when they are invited, and may hear of later changes made to it in Odoo. If
   the key's user syncs their Odoo calendar with Google or Outlook, that calendar may send its own invitation even
   when Odoo sends none.

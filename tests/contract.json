@@ -186,9 +186,6 @@
         "note": {
           "type": "string"
         },
-        "assigneeUserId": {
-          "type": "number"
-        },
         "kind": {
           "type": "string",
           "enum": [
@@ -310,9 +307,6 @@
         },
         "note": {
           "type": "string"
-        },
-        "assigneeUserId": {
-          "type": "number"
         },
         "kind": {
           "type": "string",

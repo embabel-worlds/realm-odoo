@@ -44,7 +44,7 @@ echo "== writes against customer $PARTNER and opportunity $LEAD, tagged $TAG =="
 
 echo "-- partnerMessagePost: an internal note"
 # message_post answers with the new message's id in a list, like every JSON-2 create.
-MSG=$(verb partnerMessagePost "{\"ids\":[$PARTNER],\"body\":\"$TAG\",\"message_type\":\"comment\",\"subtype_xmlid\":\"mail.mt_note\"}" "$@" | field "(lambda r: r[0] if isinstance(r, list) else r)(d['result'])")
+MSG=$(verb partnerMessagePost "{\"ids\":[$PARTNER],\"body\":\"$TAG\",\"message_type\":\"comment\"}" "$@" | field "(lambda r: r[0] if isinstance(r, list) else r)(d['result'])")
 ROW=$(odoo mail.message search_read "{\"domain\":[[\"id\",\"=\",$MSG]],\"fields\":[\"res_id\",\"message_type\",\"subtype_id\"]}")
 check "note is on the customer" "$PARTNER" "$(echo "$ROW" | field "d[0]['res_id']")"
 check "note is a comment" "comment" "$(echo "$ROW" | field "d[0]['message_type']")"

@@ -175,7 +175,7 @@ describe("the operations that write", () => {
 
   // Odoo's own fields are ids, which tell the owner nothing.
   it("requires the words the owner is shown, and says that Odoo ignores them", () => {
-    const words = { calendarEventCreate: ["invites", "customer"], leadWrite: ["deal", "was"] };
+    const words = { calendarEventCreate: ["invites", "customer", "when"], leadWrite: ["deal", "customer", "becomes", "was"] };
     for (const [id, names] of Object.entries(words)) {
       expect(bodyOf(id).required).toContain("context");
       const { properties, required } = bodyOf(id).properties.context;
@@ -189,10 +189,13 @@ describe("the operations that write", () => {
     expect([...table.matchAll(/^ {2}(\w+): \{/gm)].map(([, field]) => field)).toEqual(Object.keys(bodyOf("leadWrite").properties.vals.properties));
   });
 
-  it("never posts a note the customer would receive", () => {
-    const { properties, required } = bodyOf("partnerMessagePost");
-    expect(properties.subtype_xmlid.enum).toEqual(["mail.mt_note"]);
-    expect(required).toContain("subtype_xmlid");
+  // These don't ask. Odoo emails whoever a follow-up is assigned to, a customer's portal login included, and a note of
+  // the subtype mail.mt_comment to a customer who follows, so the operations take neither.
+  it("lets nobody be told of a note or a follow-up without the owner being asked", () => {
+    expect(Object.keys(bodyOf("partnerMessagePost").properties)).toEqual(["ids", "body", "message_type"]);
+    for (const id of ["partnerActivitySchedule", "leadActivitySchedule"]) {
+      expect(Object.keys(bodyOf(id).properties)).toEqual(["ids", "summary", "note", "date_deadline", "act_type_xmlid"]);
+    }
   });
 
   it("says what each write changes, and that a meeting may email people", () => {

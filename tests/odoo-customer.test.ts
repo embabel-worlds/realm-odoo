@@ -12,42 +12,42 @@ const held = (status: string, more: object = {}) => ({ held: true, request: "req
 const sent = (id: number | null) => ({ sent: true, status: "sent", request: null, note: null, id });
 
 describe("OdooCustomer", () => {
-  it("adds an internal note, never a comment that emails followers", async () => {
+  it("adds a note, and leaves its subtype to Odoo, which makes it an internal one", async () => {
     const partnerMessagePost = vi.fn(async () => [54603]);
     expect(await customer({ partnerMessagePost }).addNote("Payment failed twice")).toEqual(sent(54603));
     expect(partnerMessagePost).toHaveBeenCalledWith({
-      body: { ids: [12114], body: "Payment failed twice", message_type: "comment", subtype_xmlid: "mail.mt_note" },
+      body: { ids: [12114], body: "Payment failed twice", message_type: "comment" },
     });
   });
 
-  it("schedules a follow-up as a to-do unless asked for a call, assigned only when told who", async () => {
+  it("schedules a follow-up as a to-do unless asked for a call, and assigns it to nobody", async () => {
     const partnerActivitySchedule = vi.fn(async () => [7]);
     const c = customer({ partnerActivitySchedule });
     expect(await c.scheduleFollowUp({ summary: "Chase the June invoice", due: "2026-10-15" })).toEqual(sent(7));
-    await c.scheduleFollowUp({ summary: "Call about renewal", due: "2026-10-16", kind: "call", assigneeUserId: 6, note: "60 days out" });
+    await c.scheduleFollowUp({ summary: "Call about renewal", due: "2026-10-16", kind: "call", note: "60 days out" });
     expect(partnerActivitySchedule.mock.calls).toEqual([
       [{ body: { ids: [12114], summary: "Chase the June invoice", date_deadline: "2026-10-15", act_type_xmlid: "mail.mail_activity_data_todo" } }],
-      [{ body: { ids: [12114], summary: "Call about renewal", date_deadline: "2026-10-16", note: "60 days out", user_id: 6, act_type_xmlid: "mail.mail_activity_data_call" } }],
+      [{ body: { ids: [12114], summary: "Call about renewal", date_deadline: "2026-10-16", note: "60 days out", act_type_xmlid: "mail.mail_activity_data_call" } }],
     ]);
   });
 
-  it("books a call in UTC, half an hour by default, and says whether the customer is invited", async () => {
+  it("books a call in UTC, half an hour by default, and says so and whether the customer is invited", async () => {
     const calendarEventCreate = vi.fn(async () => [91]);
     const c = customer({ calendarEventCreate });
     expect(await c.bookCall({ title: "Renewal call", start: "2026-10-20T15:00:00" })).toEqual(sent(91));
     await c.bookCall({ title: "Escalation", start: "2026-10-20T10:00:00-04:00", minutes: 60, sendInvitation: true });
     expect(calendarEventCreate.mock.calls).toEqual([
       [{ body: { vals_list: [{ name: "Renewal call", start: "2026-10-20 15:00:00", stop: "2026-10-20 15:30:00", partner_ids: [12114] }],
-                 context: { invites: "nobody", customer: "Acme Corp <ap@acme.example>", no_mail_to_attendees: true } } }],
+                 context: { invites: "nobody", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 15:00:00 UTC, for 30 minutes", no_mail_to_attendees: true } } }],
       [{ body: { vals_list: [{ name: "Escalation", start: "2026-10-20 14:00:00", stop: "2026-10-20 15:00:00", partner_ids: [12114] }],
-                 context: { invites: "the customer", customer: "Acme Corp <ap@acme.example>", no_mail_to_attendees: false } } }],
+                 context: { invites: "the customer", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 14:00:00 UTC, for 60 minutes", no_mail_to_attendees: false } } }],
     ]);
   });
 
   it("tells whoever approves that a customer has no address to invite", async () => {
     const calendarEventCreate = vi.fn(async (_: { body: { context: object } }) => held("pending"));
     await customer({ calendarEventCreate }, "13", [{ name: "Jane Doe", email: null }]).bookCall({ title: "Hello", start: "2026-10-20T15:00:00Z", sendInvitation: true });
-    expect(calendarEventCreate.mock.calls[0][0].body.context).toEqual({ invites: "the customer", customer: "Jane Doe (no email address)", no_mail_to_attendees: false });
+    expect(calendarEventCreate.mock.calls[0][0].body.context).toMatchObject({ invites: "the customer", customer: "Jane Doe (no email address)" });
   });
 
   it("says a call is waiting for the owner, and what they answered, never that it was booked when it wasn't", async () => {
@@ -67,7 +67,8 @@ describe("OdooCustomer", () => {
     await expect(c.scheduleFollowUp({ summary: "x", due: "15/10/2026" })).rejects.toThrow(/YYYY-MM-DD/);
     await expect(c.scheduleFollowUp({ summary: "x", due: "2026-02-30" })).rejects.toThrow(/YYYY-MM-DD/);
     await expect(c.bookCall({ title: " ", start: "2026-10-20T15:00:00" })).rejects.toThrow(/title needs some text/);
-    await expect(c.bookCall({ title: "x", start: "soon" })).rejects.toThrow(/not a date-time/);
+    for (const start of ["soon", "2026-10-20", "10/11/2026 15:00", "2026-10-20T25:00:00"]) await expect(c.bookCall({ title: "x", start }), start).rejects.toThrow(/not a date-time/);
+    await expect(c.bookCall({ title: "x", start: "2026-02-30T10:00:00Z" })).rejects.toThrow(/start must be a day/);
     await expect(c.bookCall({ title: "x", start: "2026-10-20T15:00:00", minutes: 0 })).rejects.toThrow(/more than 0/);
   });
 

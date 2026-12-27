@@ -321,7 +321,7 @@ test("the commands run as the host builds them, and call the APIs realm.ts decla
   assert.equal((await d.scheduleFollowUp({ summary: "x", due: "2026-12-01" })).id, 94);
   assert.equal((await d.update({ probability: 50 })).sent, true);
   assert.deepEqual(g.sent.filter((s) => s.api).map((s) => s.api), ["odoorecords.partnerMessagePost", "odoorecords.partnerActivitySchedule", "odooasked.calendarEventCreate", "kg.neighbors", "odoorecords.leadActivitySchedule", "odooasked.leadWrite"]);
-  assert.deepEqual(g.sent[0].args, { body: { ids: [42], body: "called them", message_type: "comment", subtype_xmlid: "mail.mt_note" } });
+  assert.deepEqual(g.sent[0].args, { body: { ids: [42], body: "called them", message_type: "comment" } });
   assert.deepEqual(g.sent.find((s) => s.api === "kg.neighbors").args, { id: "42", hops: 2 });
   assertOwnReads(g);
   assert.deepEqual(g.sent.filter((s) => s.cypher).map((s) => s.params), [{ id: "42" }, { id: "7" }]);
