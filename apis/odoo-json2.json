@@ -488,7 +488,7 @@
       "post": {
         "operationId": "partnerMessagePost",
         "summary": "Post an internal note on a customer's chatter",
-        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. `subtype_xmlid: mail.mt_note` keeps it internal: it notifies no follower and never emails the customer.",
+        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. Odoo makes it an internal note, which never emails the customer. Colleagues who follow the customer and chose to hear of notes are told.",
         "x-embabel-effect": {
           "writes": "an internal note in the customer's history",
           "attribution": "body",
@@ -507,8 +507,7 @@
                 "required": [
                   "ids",
                   "body",
-                  "message_type",
-                  "subtype_xmlid"
+                  "message_type"
                 ],
                 "properties": {
                   "ids": {
@@ -531,14 +530,6 @@
                     ],
                     "default": "comment",
                     "description": "Always `comment`. Odoo's own default is `notification`, which reads as a system event rather than something a person wrote."
-                  },
-                  "subtype_xmlid": {
-                    "type": "string",
-                    "enum": [
-                      "mail.mt_note"
-                    ],
-                    "default": "mail.mt_note",
-                    "description": "An internal note. Never `mail.mt_comment`, which emails followers."
                   }
                 }
               }

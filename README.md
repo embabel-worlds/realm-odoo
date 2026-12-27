@@ -116,7 +116,7 @@ A customer or a deal found by a query can be worked on where it is found. `OdooC
 
 | Type | Method | Does |
 |---|---|---|
-| `OdooCustomer` | `addNote(text)` | an internal note in the customer's history; nobody is emailed |
+| `OdooCustomer` | `addNote(text)` | an internal note in the customer's history; the customer never sees it and is never emailed |
 | | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a date |
 | | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer; no invitation unless asked |
 | `OdooLead` | `scheduleFollowUp(...)` | the same, on a deal |
@@ -149,7 +149,7 @@ beside this one. A new file keeps the prefix.
 - **Writes, through the API only**: five verbs, each Odoo's own method on the record, so record
   rules, chatter and computed fields stay ORM-enforced; a write around the middle tier would be
   a defect, not a shortcut.
-  - `partnerMessagePost`: an internal note on a customer. It never emails anyone.
+  - `partnerMessagePost`: an internal note on a customer. It never emails the customer.
   - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
     a date and optionally assigned to someone.
   - `calendarEventCreate`: a meeting, such as a call with the customer. Pass

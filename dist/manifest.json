@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "generatedAt": "2026-11-25T07:13:51.962Z",
+  "generatedAt": "2026-12-27T13:41:00.196Z",
   "entries": [
     {
       "namespace": "odoo_customer",
       "name": "addNote",
-      "description": "Add an internal note to the customer's history. The customer never sees it; nobody is emailed.",
+      "description": "Add an internal note to the customer's history. The customer never sees it and is never emailed.",
       "inputSchema": {
         "type": "string"
       },

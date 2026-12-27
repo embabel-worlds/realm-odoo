@@ -18,7 +18,7 @@ export interface FollowUp {
 
 export interface OdooWriteGateway {
   odoo: {
-    partnerMessagePost(args: { ids: number[]; body: string; message_type: "comment"; subtype_xmlid: "mail.mt_note" }): Promise<number | number[]>;
+    partnerMessagePost(args: { ids: number[]; body: string; message_type: "comment" }): Promise<number | number[]>;
     partnerActivitySchedule(args: ActivityArgs): Promise<number[]>;
     leadActivitySchedule(args: ActivityArgs): Promise<number[]>;
     calendarEventCreate(args: {
