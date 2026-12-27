@@ -6,16 +6,21 @@ import { test } from "node:test";
 
 const DEAL = 'Acme "renewal" — Zürich';
 
+// Another run's records and request, which this one has to leave alone.
+const THEIRS = "verify-writes-1";
+const OTHERS = { "mail.message": { id: 1, body: `<p>${THEIRS}</p>` }, "mail.activity": { id: 2, summary: THEIRS }, "calendar.event": { id: 3, name: THEIRS } };
+
 /** Odoo and the appliance in one, as far as verify-writes.sh calls them. `spoil` changes one answer, or what is written. */
 async function run(spoil = () => undefined) {
   const world = {
-    "res.partner": [{ id: 7, customer_rank: 1, is_company: true }], "crm.lead": [{ id: 9, type: "opportunity", name: DEAL }], "mail.message": [], "mail.activity": [], "calendar.event": [], "mail.mail": [],
-    requests: [], next: 90,
+    "res.partner": [{ id: 7, customer_rank: 1, is_company: true }], "crm.lead": [{ id: 9, type: "opportunity", name: DEAL }], "mail.mail": [],
+    requests: [{ id: "theirs", status: "PENDING", args: JSON.stringify({ title: THEIRS }) }], next: 90,
   };
+  for (const [model, row] of Object.entries(OTHERS)) world[model] = [{ ...row }];
   const add = (model, row) => { world[model].push({ id: ++world.next, ...row }); return world.next; };
   const sent = (id) => ({ result: { sent: true, status: "sent", request: null, note: null, id } });
   const ask = (args, send) => {
-    const id = `req_${world.requests.length + 1}`;
+    const id = `req_${world.requests.length}`;
     world.requests.push({ id, status: "PENDING", args: JSON.stringify(args), send });
     return { result: { sent: false, status: "pending", request: id, note: "waits", id: null } };
   };
@@ -67,12 +72,12 @@ async function run(spoil = () => undefined) {
   script.stderr.on("data", (chunk) => { said += chunk; });
   const code = await new Promise((done) => script.on("close", done));
   server.close();
-  const left = ["mail.message", "mail.activity", "calendar.event"].flatMap((model) => world[model]);
-  const waiting = world.requests.filter((one) => one.status === "PENDING").length;
+  const left = Object.keys(OTHERS).flatMap((model) => world[model]);
+  const waiting = world.requests.filter((one) => one.status === "PENDING").map((one) => one.id);
   return { code, said, kept: { left, waiting, deal: world["crm.lead"][0].name } };
 }
 
-const clean = { left: [], waiting: 0, deal: DEAL };
+const clean = { left: Object.values(OTHERS), waiting: ["theirs"], deal: DEAL };
 const last = (rows) => rows[rows.length - 1];
 
 test("verify-writes.sh passes when every write is right, and leaves Odoo as it was", async () => {

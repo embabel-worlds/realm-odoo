@@ -95,7 +95,7 @@ its Odoo record, and ships the tests that prove the numbers.
    APPLIANCE reaches it (`host.docker.internal:8069` for a host-local demo). It is in `apis/odoo-json2.json` and
    `apis/odoo-writes.json`: change both, or the realm writes to another Odoo than it reads. Odoo's BROWSER
    address is the other, and it is written in two places: `ODOO_BASE` in `apps/prospect.js`, and the
-   `sourceUrl` compute on the five partner doors in `producers/odoo.yml`
+   `sourceUrl` compute of every producer in `producers/odoo.yml`
    (`http://localhost:8069` for the demo). A query's `sourceUrl`, and the
    `CustomerAccount.sourceUrl` filled from it, open the record only if it is right.
 5. Install by reference from the appliance's realms mount (`install_realm_from_path`), then
