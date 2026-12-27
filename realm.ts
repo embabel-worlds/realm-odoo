@@ -35,8 +35,9 @@ export default defineRealm({
    * request the owner reads says in words which deal or customer it is and what the deal's fields hold, and those
    * words are true only because a method read them from Odoo.
    *
-   * An API that lists writes has to list a read too, and only a GET counts as one. JSON-2 has none, so each lists
-   * Odoo's health check, which reads no record. No method calls it.
+   * Both read one document, and each offers only the operations it lists. An API that lists writes has to list a
+   * read too, and only a GET counts as one. JSON-2 has none, so each lists Odoo's health check, which reads no
+   * record. No method calls it.
    */
   apis: {
     odoorecords: {
@@ -48,11 +49,11 @@ export default defineRealm({
       writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule"],
     },
     odooasked: {
-      url: "apis/odoo-asked.json",
+      url: "apis/odoo-writes.json",
       type: "openapi",
       auth: "bearer",
       credential: "ODOO_API_KEY",
-      operationIds: ["odooIsUp"],
+      operationIds: ["odooHealth"],
       writeOperationIds: ["calendarEventCreate", "leadWrite"],
     },
   },

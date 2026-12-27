@@ -1,8 +1,7 @@
 /*
  * What can be done to an Odoo customer or deal. The types in handlers.ts extend these classes. Each
- * command calls one operation, of the API `odoorecords` for a note or a follow-up (apis/odoo-writes.json) or
- * `odooasked` for a call or a change to a deal (apis/odoo-asked.json). realm.ts declares both. An operation's
- * fields go under `body`.
+ * command calls one operation of apis/odoo-writes.json, of the API `odoorecords` for a note or a follow-up or
+ * `odooasked` for a call or a change to a deal. realm.ts declares both. An operation's fields go under `body`.
  *
  * `bookCall` and `update` ask the owner every time, because their operations say `approval: always`. The
  * host then answers the call at once with the request it made, not with Odoo's answer, so what a command
@@ -217,7 +216,7 @@ class Navigable extends Entity {
 
 /** What can be done to a customer from wherever it was found. */
 export class OdooCustomerCommands extends Navigable {
-  /** Add an internal note, in plain text, to the customer's history. It is added at once, without asking the owner, and again each time it is called. The customer never sees it; colleagues who follow the customer's notes are told. It carries the name of the Odoo user Worlds signs in as, not of whoever or whatever wrote it. */
+  /** Add an internal note, in plain text, to the customer's history. It is added at once, without asking the owner, and again each time it is called. It is for colleagues, and Odoo doesn't email it to the customer; those who follow the customer's notes are told. It carries the name of the Odoo user Worlds signs in as, not of whoever or whatever wrote it. */
   async addNote(text: string): Promise<CreatedOutcome> {
     return created(await odoo(this.gateway).partnerMessagePost({
       body: { ids: [odooId(this.id)], body: someText(text, "a note"), message_type: "comment" },

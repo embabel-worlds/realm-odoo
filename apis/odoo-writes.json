@@ -3,7 +3,7 @@
   "info": {
     "title": "Odoo JSON-2: the writes (curated)",
     "version": "1.0",
-    "description": "The operations of Odoo's JSON-2 API that add a note or a follow-up, declared in realm.ts as the API `odoorecords`. They can also be called directly."
+    "description": "The operations of Odoo's JSON-2 API that change Odoo. realm.ts declares this document twice: as `odoorecords`, whose operations add a note or a follow-up and can also be called directly, and as `odooasked`, whose operations the owner is asked about every time and only this realm's methods can call."
   },
   "servers": [
     {
@@ -32,7 +32,7 @@
       "post": {
         "operationId": "partnerMessagePost",
         "summary": "Post an internal note on a customer's chatter",
-        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. Odoo makes it an internal note unless told otherwise, and this operation takes no `subtype_xmlid` to tell it: the customer never sees it and is never emailed. Colleagues who follow the customer and chose to hear of notes are told.",
+        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. Odoo makes it an internal note unless told otherwise, and this operation takes no `subtype_xmlid` to tell it: it is for colleagues, and Odoo doesn't email it to the customer. Colleagues who follow the customer and chose to hear of notes are told.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {
@@ -236,6 +236,249 @@
                   "items": {
                     "type": "integer"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/calendar.event/create": {
+      "post": {
+        "operationId": "calendarEventCreate",
+        "summary": "Book a calendar event, such as a call with a customer",
+        "description": "Creates a meeting in Odoo's calendar. Odoo emails each attendee an invitation unless `context` says `no_mail_to_attendees: true`, and a Google calendar synced with it unless `send_updates: false`. `context` also says in words who is meant, for whoever approves the call.",
+        "x-embabel-effect": {
+          "approval": "always",
+          "system": "Odoo",
+          "writes": "book a meeting",
+          "reversible": "partly: the event can be deleted, an invitation already sent cannot",
+          "idempotencyKey": [
+            "vals_list.name",
+            "vals_list.start",
+            "vals_list.partner_ids"
+          ],
+          "sensitive": "the attendees are emailed an invitation unless invites says nobody; an Outlook calendar synced with Odoo invites them either way"
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vals_list",
+                  "context"
+                ],
+                "properties": {
+                  "vals_list": {
+                    "type": "array",
+                    "description": "The meeting, one in a list.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "start",
+                        "stop"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "description": "UTC, `YYYY-MM-DD HH:MM:SS`."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "partner_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "The attendees, as a plain list of partner ids: [42]."
+                        },
+                        "stop": {
+                          "type": "string",
+                          "description": "UTC, `YYYY-MM-DD HH:MM:SS`."
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "user_id": {
+                          "type": "integer",
+                          "description": "The Odoo user who organises it. Without one, the API key's user."
+                        }
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "invites": {
+                        "type": "string",
+                        "description": "Whom Odoo will invite, in words, for whoever approves the call. Odoo ignores it."
+                      },
+                      "customer": {
+                        "type": "string",
+                        "description": "The attendee, by name and address, for whoever approves. Odoo ignores it."
+                      },
+                      "when": {
+                        "type": "string",
+                        "description": "The start with its time zone, UTC, and the length, for whoever approves. Odoo ignores it."
+                      },
+                      "no_mail_to_attendees": {
+                        "type": "boolean",
+                        "description": "true books it without Odoo emailing anyone."
+                      },
+                      "send_updates": {
+                        "type": "boolean",
+                        "description": "false has a Google calendar synced with Odoo email no one either."
+                      }
+                    },
+                    "required": [
+                      "invites",
+                      "customer",
+                      "when",
+                      "no_mail_to_attendees",
+                      "send_updates"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/crm.lead/write": {
+      "post": {
+        "operationId": "leadWrite",
+        "summary": "Change fields on a lead or opportunity",
+        "description": "Edits a deal in place: the fields given are overwritten and the others left, except those Odoo itself moves with them. A stage that means won also sets the probability to 100, puts an archived deal back and dates its closing. A new salesperson may bring their own sales team, and with it another stage.",
+        "x-embabel-effect": {
+          "approval": "always",
+          "system": "Odoo",
+          "subject": {
+            "name": "deal",
+            "key": "ids"
+          },
+          "writes": "overwrite fields on a deal",
+          "reversible": "only by writing the previous values back, which Odoo does not keep for every field",
+          "idempotencyKey": [
+            "ids",
+            "vals"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "vals",
+                  "context"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the deal, one in a list."
+                  },
+                  "vals": {
+                    "type": "object",
+                    "description": "Each field to change, with its new value.",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "The deal's title."
+                      },
+                      "stage_id": {
+                        "type": "integer",
+                        "description": "The pipeline stage, by id."
+                      },
+                      "expected_revenue": {
+                        "type": "number",
+                        "description": "In the company's currency."
+                      },
+                      "probability": {
+                        "type": "number",
+                        "description": "Odoo's percent, 0 to 100: 65, not 0.65."
+                      },
+                      "date_deadline": {
+                        "type": "string",
+                        "description": "The expected closing day, `YYYY-MM-DD`."
+                      },
+                      "user_id": {
+                        "type": "integer",
+                        "description": "The salesperson's Odoo user id. Odoo emails somebody newly put on a deal."
+                      },
+                      "priority": {
+                        "type": "string",
+                        "enum": [
+                          "0",
+                          "1",
+                          "2",
+                          "3"
+                        ],
+                        "description": "Odoo's stars: 0 low, 1 medium, 2 high, 3 very high."
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "deal": {
+                        "type": "string",
+                        "description": "The deal's title and whether it is open, won, lost or archived, for whoever approves the call. Odoo ignores it."
+                      },
+                      "customer": {
+                        "type": "string",
+                        "description": "Whose deal it is, for whoever approves the call. Odoo ignores it."
+                      },
+                      "becomes": {
+                        "type": "string",
+                        "description": "What the fields will hold, a stage or salesperson by name, and whether the stage means won, for whoever approves the call. Odoo ignores it."
+                      },
+                      "was": {
+                        "type": "string",
+                        "description": "What the fields held when the call was made, for whoever approves it. Odoo ignores it."
+                      }
+                    },
+                    "required": [
+                      "deal",
+                      "customer",
+                      "becomes",
+                      "was"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "True when written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
                 }
               }
             }

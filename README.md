@@ -92,9 +92,9 @@ its Odoo record, and ships the tests that prove the numbers.
    passes that whole file into the container, so no compose edit is needed. `bookCall` and `update` take it only from
    Settings → Keys, so set it there to use them. A key that is there when the realm is installed is connected by itself.
 4. The server URL (`servers[0].url`) is the one install-specific fact here — point it at your Odoo as the
-   APPLIANCE reaches it (`host.docker.internal:8069` for a host-local demo). It is in `apis/odoo-json2.json`,
-   `apis/odoo-writes.json` and `apis/odoo-asked.json`: change all three, or the realm writes to another Odoo than
-   it reads. Odoo's BROWSER address is the other, and it is written in two places: `ODOO_BASE` in `apps/prospect.js`, and the
+   APPLIANCE reaches it (`host.docker.internal:8069` for a host-local demo). It is in `apis/odoo-json2.json` and
+   `apis/odoo-writes.json`: change both, or the realm writes to another Odoo than it reads. Odoo's BROWSER
+   address is the other, and it is written in two places: `ODOO_BASE` in `apps/prospect.js`, and the
    `sourceUrl` compute on the five partner doors in `producers/odoo.yml`
    (`http://localhost:8069` for the demo). A query's `sourceUrl`, and the
    `CustomerAccount.sourceUrl` filled from it, open the record only if it is right.
@@ -131,7 +131,7 @@ methods, written in TypeScript in `wasm/`.
 | | `exposure()` | what it owes and its open pipeline, plain and weighted, per currency |
 | | `attention({asOf?})` | whether anybody has picked it up: what is scheduled on it and its deals, and what is overdue |
 | | `group()` | its parent company and the companies directly beneath it |
-| | `addNote(text)` | an internal note in the customer's history, at once; the customer never sees it |
+| | `addNote(text)` | an internal note in the customer's history, at once; for colleagues, and not emailed to the customer |
 | | `scheduleFollowUp({summary, due, note?, kind?})` | a to-do or a call to make, due on a day, at once |
 | | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer, no invitation unless asked; asks the owner first |
 | `OdooLead` | `isSlipping({asOf?})` | says whether an open deal is past its expected close date, with its stage and how long it has been quiet |
@@ -213,17 +213,17 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
 - **Writes, through the API only**: five operations, each Odoo's own method on the record, so record
   rules, chatter and computed fields stay ORM-enforced; a write around the middle tier would be
   a defect, not a shortcut. What the producers read with is the API `odoo` (`apis.yml`, `odoo-json2.json`). The five
-  are two other APIs, declared in `realm.ts`, because a method may only call an API that `realm.ts` declares and
-  that isn't named after the realm.
+  are in `odoo-writes.json`, which `realm.ts` declares as two other APIs, because a method may only call an API that
+  `realm.ts` declares and that isn't named after the realm.
 
-  `odoorecords` (`odoo-writes.json`) doesn't ask:
-  - `partnerMessagePost`: an internal note on a customer, in plain text. The customer never sees it: the operation
+  `odoorecords` doesn't ask:
+  - `partnerMessagePost`: an internal note on a customer, in plain text. It is for colleagues, and Odoo doesn't email it to the customer: the operation
     takes no subtype, and without one Odoo makes it an internal note.
   - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
     a day. Odoo emails whoever a follow-up is assigned to, a customer's portal login included, so it takes no
     assignee: a person assigns it in Odoo. If the to-do or call activity type has a default user in Odoo, it is theirs.
 
-  `odooasked` (`odoo-asked.json`) says `approval: always`: the owner is asked before every one, whoever calls the
+  `odooasked` says `approval: always`: the owner is asked before every one, whoever calls the
   method and whatever they may do otherwise:
   - `calendarEventCreate`: a meeting, such as a call with the customer. Odoo emails the attendees an invitation
     unless `context` says `no_mail_to_attendees: true`, and a Google calendar synced with it unless `send_updates: false`.
@@ -244,6 +244,8 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   `odoorecords_partnerActivitySchedule` and `odoorecords_leadActivitySchedule`.
 
   **Updating from before 0.4.0:**
+  - Put your Odoo's address in `apis/odoo-writes.json` too, a new file. Until then notes, follow-ups, calls and changes
+    to deals go to the demo address.
   - Set `ODOO_API_KEY` again under Settings → Keys, or install the realm again. An update connects no key to the new
     credential. Until then `bookCall` and `update` still ask, but once approved the request fails, and nothing is
     sent; made again afterwards, the call asks again. Everything else goes on as before.

@@ -9,7 +9,6 @@ import { parse } from "yaml";
 import realm from "../realm";
 import * as handlers from "../wasm/handlers";
 import reads from "../apis/odoo-json2.json";
-import asked from "../apis/odoo-asked.json";
 import writes from "../apis/odoo-writes.json";
 import realmYaml from "../realm.yml?raw";
 import apis from "../apis/apis.yml?raw";
@@ -26,7 +25,7 @@ type Json = any;
 const operationsOf = (spec: Json): Record<string, Json> => Object.fromEntries(
   Object.values(spec.paths as Record<string, Record<string, Json>>).flatMap((path) => Object.values(path)).map((o) => [o.operationId, o]),
 );
-const operations = { ...operationsOf(writes), ...operationsOf(asked) };
+const operations = operationsOf(writes);
 const [entry] = parse(apis);
 const effectOf = (id: string) => operations[id]["x-embabel-effect"];
 const declaringAnEffect = () => Object.keys(operations).filter(effectOf);
@@ -54,22 +53,23 @@ describe("realm.ts", () => {
         writeOperationIds: ["partnerMessagePost", "partnerActivitySchedule", "leadActivitySchedule"],
       },
       odooasked: {
-        url: "apis/odoo-asked.json", type: entry.type, auth: entry.auth, credential: entry["token-env"], operationIds: ["odooIsUp"],
+        url: "apis/odoo-writes.json", type: entry.type, auth: entry.auth, credential: entry["token-env"], operationIds: ["odooHealth"],
         writeOperationIds: ["calendarEventCreate", "leadWrite"],
       },
     });
     expect(Object.keys(realm.credentials)).toEqual([realm.apis.odooasked.credential]);
     expect(Object.keys(realm.apis)).not.toContain(realm.name);
-    for (const [api, document] of [[realm.apis.odoorecords, writes], [realm.apis.odooasked, asked]] as const) {
-      expect([...api.operationIds, ...api.writeOperationIds].sort()).toEqual(Object.keys(operationsOf(document)).sort());
-    }
+    const { odoorecords, odooasked } = realm.apis;
+    expect(["odooHealth", ...odoorecords.writeOperationIds, ...odooasked.writeOperationIds].sort()).toEqual(Object.keys(operations).sort());
   });
 
   // With a tokenEnv Worlds offers an operation for direct calls too, and then no method fills in the words the owner reads.
   it("keeps what the owner is asked about to the methods, by naming a credential and no tokenEnv", () => {
     expect(realm.apis.odooasked).not.toHaveProperty("tokenEnv");
     expect(parse(apis).map((listed: Json) => listed.url)).toEqual(["odoo-json2.json"]);
-    for (const [id, operation] of Object.entries(operations)) if (operation["x-embabel-effect"]?.approval) expect(realm.apis.odooasked.writeOperationIds).toContain(id);
+    // Both APIs read one document, so what keeps an operation out of the other is its list alone.
+    expect(realm.apis.odooasked.writeOperationIds).toEqual(declaringAnEffect().filter((id) => effectOf(id).approval));
+    expect(realm.apis.odoorecords.writeOperationIds).toEqual(declaringAnEffect().filter((id) => !effectOf(id).approval));
   });
 });
 
@@ -120,22 +120,20 @@ describe("the methods", () => {
   });
 });
 
-describe("the three API documents", () => {
-  // An operation in two would leave the host unable to tell which one a producer means, and it refuses the @Reads() methods.
+describe("the two API documents", () => {
+  // An operation in both would leave the host unable to tell which one a producer means, and it refuses the @Reads() methods.
   it("share no operation, and the producers call only those of apis/odoo-json2.json, none of which writes", () => {
     const read = operationsOf(reads);
     const produced = parse(producers).flatMap((producer: Json) => [producer.operation, ...(producer.aggregates ?? []).map((a: Json) => a.operation)]);
-    const all = [reads, writes, asked].flatMap((document) => Object.keys(operationsOf(document)));
+    const all = [reads, writes].flatMap((document) => Object.keys(operationsOf(document)));
     expect(all.filter((id, i) => all.indexOf(id) !== i)).toEqual([]);
     expect(Object.keys(read)).toEqual(expect.arrayContaining(produced));
     expect(Object.values(read).filter((o) => o["x-embabel-effect"])).toEqual([]);
   });
 
   it("name the same Odoo", () => {
-    for (const document of [writes, asked]) {
-      expect(document.servers).toEqual(reads.servers);
-      expect(document.components.securitySchemes).toEqual(reads.components.securitySchemes);
-    }
+    expect(writes.servers).toEqual(reads.servers);
+    expect(writes.components.securitySchemes).toEqual(reads.components.securitySchemes);
   });
 });
 
@@ -170,7 +168,6 @@ describe("the operations that write", () => {
     }
     // A read there is a GET, and JSON-2 has none.
     expect((writes.paths as Json)["/web/health"].get.operationId).toBe("odooHealth");
-    expect((asked.paths as Json)["/web/health"].get.operationId).toBe("odooIsUp");
   });
 
   // Odoo's own fields are ids, which tell the owner nothing.
