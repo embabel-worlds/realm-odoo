@@ -43,7 +43,17 @@ become fifty calls. A to-many keyed door also declares `paging:` and `maxKeysPer
 prolific key fills the response and starves the rest of its chunk.
 
 New operations (a new model's `search_read`) are added to `apis/odoo-json2.json` as their own
-path — copy an existing one, change the model segment and operationId.
+path — copy an existing one, change the model segment and operationId — and to a list in
+`apis/apis.yml`: `operation-ids` for a search a `@Reads()` method's producer calls, which
+anyone who may call this API may then make without asking; `write-operation-ids` for any other, which asks
+first. An operation in neither list is not offered at all.
+
+An operation that changes Odoo goes in `apis/odoo-writes.json` instead, never in both, and under
+`writeOperationIds` in `realm.ts`, because a method may call only an API declared there. Say what it changes in
+`x-embabel-effect`, with `approval: "always"` if the owner must be asked every time. Only the methods can call it, so
+add one that does. A method that asks reads the record's name and puts it in the request, since the owner can't tell a
+record by its id. Worlds checks this document more strictly: a `requestBody` holds only `content`, and a schema only `type`, `description`, `properties`, `required`,
+`items` and `enum`. One operation it refuses stops the whole realm, reads included, so run `npm test`.
 
 **Declare the filters the domain can express (`pushdown:`).** A domain is a list of triples and no
 text template can build one, so use `argPath` + `clause`. `domain.-` APPENDS, which is what keeps

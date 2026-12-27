@@ -1,27 +1,26 @@
 /*
- * The host checks every handler call against dist/manifest.json, input and output, and refuses
- * one that does not match — and refuses outright a schema naming a type JSON Schema does not have.
- * `bookCall`'s optional `sendInvitation` was published as `{ type: "undefined" }` twice over, so
- * every booking was refused before it reached Odoo, whatever it asked for.
+ * The host checks every handler call against the schemas it reads off the method, input and output,
+ * and refuses one that does not match — and refuses outright a schema naming a type JSON Schema does
+ * not have. `bookCall`'s optional `sendInvitation` was once published as `{ type: "undefined" }` twice
+ * over, so every booking was refused before it reached Odoo, whatever it asked for.
  *
- * Each method runs against a mocked Odoo, and both the call and what it sends back are held to the
- * schemas the manifest publishes for it.
+ * contract.json is what the commands accept and answer. Each method runs against a mocked Odoo, and both the
+ * call and what it sends back are held to it.
  */
-import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 import { describe, expect, it } from "vitest";
-import { entityForTest, mockGateway } from "@embabel/runtime-types";
-import type { OdooWriteGateway } from "../src/api/odoo";
-import { OdooCustomer } from "../src/api/odoo-customer";
-import { OdooLead } from "../src/api/odoo-lead";
+import * as handlers from "../wasm/handlers";
+import { OdooCustomer, OdooLead } from "../wasm/handlers";
+import contract from "./contract.json";
+import { entityForTest } from "./realm-types";
 
-type Entry = { namespace: string; name: string; onType?: string; inputSchema: object; outputSchema: object };
-const manifest = JSON.parse(readFileSync("dist/manifest.json", "utf8")) as { entries: Entry[] };
+type Entry = { input: object; output: object };
+const entries = Object.entries(contract as Record<string, Entry>).map(([name, e]) => ({ name, ...e }));
 const ajv = new Ajv({ allErrors: true });
 
 const entry = (onType: string, name: string): Entry => {
-  const e = manifest.entries.find((x) => x.onType === onType && x.name === name);
-  if (!e) throw new Error(`no manifest entry for ${onType}.${name}`);
+  const e = entries.find((x) => x.name === `${onType}.${name}`);
+  if (!e) throw new Error(`contract.json does not have ${onType}.${name}`);
   return e;
 };
 
@@ -42,23 +41,34 @@ const odoo = {
   calendarEventCreate: async () => [91],
   leadWrite: async () => true,
 };
-const gateway = mockGateway<OdooWriteGateway>({ odoo } as unknown as Partial<OdooWriteGateway>);
+const gateway = {
+  odoowrites: odoo,
+  // One row that serves as the customer and as the deal.
+  realm: { query: async () => ({ rows: [{ name: "Acme Corporation", probability: 25 }] }) },
+};
 const customer = () => entityForTest(OdooCustomer, { id: "12114", name: "Acme Corporation" }, gateway);
 const lead = () => entityForTest(OdooLead, { id: "301", name: "Renewal" }, gateway);
 
 describe("the published schemas", () => {
+  it("are of methods these classes still have", () => {
+    for (const { name } of entries) {
+      const [type, method] = name.split(".");
+      expect(typeof (handlers as unknown as Record<string, { prototype: Record<string, unknown> }>)[type].prototype[method], name).toBe("function");
+    }
+  });
+
   it("use only JSON Schema types", () => {
     const allowed = new Set(["null", "boolean", "object", "array", "number", "integer", "string"]);
-    for (const e of manifest.entries) {
-      expect(types(e.inputSchema).filter((t) => !allowed.has(t)), `${e.name} input`).toEqual([]);
-      expect(types(e.outputSchema).filter((t) => !allowed.has(t)), `${e.name} output`).toEqual([]);
+    for (const e of entries) {
+      expect(types(e.input).filter((t) => !allowed.has(t)), `${e.name} input`).toEqual([]);
+      expect(types(e.output).filter((t) => !allowed.has(t)), `${e.name} output`).toEqual([]);
     }
   });
 
   it("compile, every one", () => {
-    for (const e of manifest.entries) {
-      expect(() => ajv.compile(e.inputSchema), `${e.name} input`).not.toThrow();
-      expect(() => ajv.compile(e.outputSchema), `${e.name} output`).not.toThrow();
+    for (const e of entries) {
+      expect(() => ajv.compile(e.input), `${e.name} input`).not.toThrow();
+      expect(() => ajv.compile(e.output), `${e.name} output`).not.toThrow();
     }
   });
 });
@@ -66,11 +76,11 @@ describe("the published schemas", () => {
 /*
  * A namespace two installed realms both contribute is withdrawn from both, every function in it,
  * so a name another realm could also choose ("customer", "lead") takes this realm's methods away
- * whenever that realm is installed beside it. The namespace is the file's name under src/api/.
+ * whenever that realm is installed beside it. The namespace is the class's name in lower case.
  */
 describe("the namespaces", () => {
   it("are this realm's own", () => {
-    expect([...new Set(manifest.entries.map((e) => e.namespace))].sort()).toEqual(["odoo_customer", "odoo_lead"]);
+    expect([...new Set(Object.keys(handlers).map((name) => name.toLowerCase()))].sort()).toEqual(["odoocustomer", "odooinvoice", "odoolead"]);
   });
 });
 
@@ -88,7 +98,7 @@ describe("each method's call and reply, against its own schema", () => {
     ["OdooLead", "update", { probability: 60 }, () => lead().update({ probability: 60 })],
   ] as const)("%s.%s", async (onType, name, args, call) => {
     const e = entry(onType, name);
-    expect(admitted(e.inputSchema, args), "input").toEqual([]);
-    expect(admitted(e.outputSchema, await call()), "output").toEqual([]);
+    expect(admitted(e.input, args), "input").toEqual([]);
+    expect(admitted(e.output, await call()), "output").toEqual([]);
   });
 });

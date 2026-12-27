@@ -1,0 +1,448 @@
+{
+  "OdooCustomer.addNote": {
+    "input": {
+      "type": "string"
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
+    }
+  },
+  "OdooCustomer.bookCall": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        },
+        "minutes": {
+          "type": "number"
+        },
+        "description": {
+          "type": "string"
+        },
+        "sendInvitation": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "title",
+        "start"
+      ]
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
+    }
+  },
+  "OdooCustomer.neighbors": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "hops": {
+          "type": "number"
+        },
+        "relTypes": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "number"
+          },
+          "relPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "hops"
+        ]
+      }
+    }
+  },
+  "OdooCustomer.scheduleFollowUp": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "call"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "due"
+      ]
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
+    }
+  },
+  "OdooLead.neighbors": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "hops": {
+          "type": "number"
+        },
+        "relTypes": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "number"
+        }
+      }
+    },
+    "output": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hops": {
+            "type": "number"
+          },
+          "relPath": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "hops"
+        ]
+      }
+    }
+  },
+  "OdooLead.scheduleFollowUp": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "summary": {
+          "type": "string"
+        },
+        "due": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "todo",
+            "call"
+          ]
+        }
+      },
+      "required": [
+        "summary",
+        "due"
+      ]
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ]
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
+    }
+  },
+  "OdooLead.update": {
+    "input": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "stage_id": {
+          "type": "number"
+        },
+        "expected_revenue": {
+          "type": "number"
+        },
+        "probability": {
+          "type": "number"
+        },
+        "date_deadline": {
+          "type": "string"
+        },
+        "user_id": {
+          "type": "number"
+        },
+        "priority": {
+          "type": "string",
+          "enum": [
+            "0",
+            "1",
+            "2",
+            "3"
+          ]
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "was": {
+          "type": "string"
+        },
+        "sent": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "required": [
+        "was",
+        "sent",
+        "status",
+        "request",
+        "note"
+      ]
+    }
+  }
+}

@@ -1,0 +1,499 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Odoo JSON-2: the writes (curated)",
+    "version": "1.0",
+    "description": "The operations of Odoo's JSON-2 API that change Odoo. realm.ts declares them as the API `odoowrites`, which only this realm's methods can call. The owner is asked every time about those that say `approval: always`."
+  },
+  "servers": [
+    {
+      "url": "http://host.docker.internal:8069"
+    }
+  ],
+  "security": [
+    {
+      "OdooApiKey": []
+    }
+  ],
+  "paths": {
+    "/web/health": {
+      "get": {
+        "operationId": "odooHealth",
+        "summary": "Whether Odoo is up",
+        "description": "Odoo's own health check. It answers `{\"status\": \"pass\"}` and reads no record.",
+        "responses": {
+          "200": {
+            "description": "Odoo is up"
+          }
+        }
+      }
+    },
+    "/json/2/res.partner/message_post": {
+      "post": {
+        "operationId": "partnerMessagePost",
+        "summary": "Post an internal note on a customer's chatter",
+        "description": "Writes a note into the customer's history in Odoo, where the account team reads it. Odoo makes it an internal note unless told otherwise, and this operation takes no `subtype_xmlid` to tell it: it is for colleagues, and Odoo doesn't email it to the customer. Colleagues who follow the customer and chose to hear of notes are told.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "customer",
+            "key": "ids"
+          },
+          "writes": "add an internal note to a customer's history",
+          "attribution": "body",
+          "reversible": "yes: delete the note in Odoo",
+          "idempotencyKey": [
+            "ids",
+            "body"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "body",
+                  "message_type"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the customer, one in a list."
+                  },
+                  "body": {
+                    "type": "string",
+                    "description": "The note, as plain text. Odoo shows any HTML in it as it was typed."
+                  },
+                  "message_type": {
+                    "type": "string",
+                    "enum": [
+                      "comment"
+                    ],
+                    "description": "Always `comment`. Odoo's own default is `notification`, which reads as a system event rather than something a person wrote."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The id of the posted message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/res.partner/activity_schedule": {
+      "post": {
+        "operationId": "partnerActivitySchedule",
+        "summary": "Schedule a follow-up activity (a to-do) on a customer",
+        "description": "Creates follow-up work against a customer, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It takes no assignee, whom Odoo would email, a customer's portal login included: that is given in Odoo. If the activity type has a default user in Odoo, it is assigned to them and they are told.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "customer",
+            "key": "ids"
+          },
+          "writes": "schedule a follow-up on a customer",
+          "attribution": "note",
+          "reversible": "yes: mark it done or cancel it",
+          "idempotencyKey": [
+            "ids",
+            "summary",
+            "date_deadline"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "summary",
+                  "date_deadline"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the customer, one in a list."
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "date_deadline": {
+                    "type": "string",
+                    "description": "The due day, `YYYY-MM-DD`."
+                  },
+                  "act_type_xmlid": {
+                    "type": "string",
+                    "description": "Activity type, e.g. mail.mail_activity_data_todo (to-do) or mail.mail_activity_data_call (call). Defaults to the model's default type."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created activities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/crm.lead/activity_schedule": {
+      "post": {
+        "operationId": "leadActivitySchedule",
+        "summary": "Schedule a follow-up activity (a to-do) on a lead or opportunity",
+        "description": "Creates follow-up work against a lead or opportunity, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It takes no assignee, whom Odoo would email, a customer's portal login included: that is given in Odoo. If the activity type has a default user in Odoo, it is assigned to them and they are told.",
+        "x-embabel-effect": {
+          "system": "Odoo",
+          "subject": {
+            "name": "deal",
+            "key": "ids"
+          },
+          "writes": "schedule a follow-up on a deal",
+          "attribution": "note",
+          "reversible": "yes: mark it done or cancel it",
+          "idempotencyKey": [
+            "ids",
+            "summary",
+            "date_deadline"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "summary",
+                  "date_deadline"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the lead or opportunity, one in a list."
+                  },
+                  "summary": {
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": "string"
+                  },
+                  "date_deadline": {
+                    "type": "string",
+                    "description": "The due day, `YYYY-MM-DD`."
+                  },
+                  "act_type_xmlid": {
+                    "type": "string",
+                    "description": "Activity type, e.g. mail.mail_activity_data_todo (to-do) or mail.mail_activity_data_call (call). Defaults to the model's default type."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created activities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/calendar.event/create": {
+      "post": {
+        "operationId": "calendarEventCreate",
+        "summary": "Book a calendar event, such as a call with a customer",
+        "description": "Creates a meeting in Odoo's calendar. Odoo emails each attendee an invitation unless `context` says `no_mail_to_attendees: true`, and a Google calendar synced with it unless `send_updates: false`. `context` also says in words who is meant, for whoever approves the call.",
+        "x-embabel-effect": {
+          "approval": "always",
+          "system": "Odoo",
+          "writes": "book a meeting",
+          "reversible": "partly: the event can be deleted, an invitation already sent cannot",
+          "idempotencyKey": [
+            "vals_list.name",
+            "vals_list.start",
+            "vals_list.partner_ids"
+          ],
+          "sensitive": "the attendees are emailed an invitation unless invites says nobody; an Outlook calendar synced with Odoo invites them either way"
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "vals_list",
+                  "context"
+                ],
+                "properties": {
+                  "vals_list": {
+                    "type": "array",
+                    "description": "The meeting, one in a list.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "start",
+                        "stop"
+                      ],
+                      "properties": {
+                        "start": {
+                          "type": "string",
+                          "description": "UTC, `YYYY-MM-DD HH:MM:SS`."
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "partner_ids": {
+                          "type": "array",
+                          "items": {
+                            "type": "integer"
+                          },
+                          "description": "The attendees, as a plain list of partner ids: [42]."
+                        },
+                        "stop": {
+                          "type": "string",
+                          "description": "UTC, `YYYY-MM-DD HH:MM:SS`."
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "user_id": {
+                          "type": "integer",
+                          "description": "The Odoo user who organises it. Without one, the API key's user."
+                        }
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "invites": {
+                        "type": "string",
+                        "description": "Whom Odoo will invite, in words, for whoever approves the call. Odoo ignores it."
+                      },
+                      "customer": {
+                        "type": "string",
+                        "description": "The attendee, by name and address, for whoever approves. Odoo ignores it."
+                      },
+                      "when": {
+                        "type": "string",
+                        "description": "The start with its time zone, UTC, and the length, for whoever approves. Odoo ignores it."
+                      },
+                      "no_mail_to_attendees": {
+                        "type": "boolean",
+                        "description": "true books it without Odoo emailing anyone."
+                      },
+                      "send_updates": {
+                        "type": "boolean",
+                        "description": "false has a Google calendar synced with Odoo email no one either."
+                      }
+                    },
+                    "required": [
+                      "invites",
+                      "customer",
+                      "when",
+                      "no_mail_to_attendees",
+                      "send_updates"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ids of the created events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/json/2/crm.lead/write": {
+      "post": {
+        "operationId": "leadWrite",
+        "summary": "Change fields on a lead or opportunity",
+        "description": "Edits a deal in place: the fields given are overwritten and the others left, except those Odoo itself moves with them. A stage that means won also sets the probability to 100, puts an archived deal back and dates its closing. A new salesperson may bring their own sales team, and with it another stage.",
+        "x-embabel-effect": {
+          "approval": "always",
+          "system": "Odoo",
+          "subject": {
+            "name": "deal",
+            "key": "ids"
+          },
+          "writes": "overwrite fields on a deal",
+          "reversible": "only by writing the previous values back, which Odoo does not keep for every field",
+          "idempotencyKey": [
+            "ids",
+            "vals"
+          ]
+        },
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ids",
+                  "vals",
+                  "context"
+                ],
+                "properties": {
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "integer"
+                    },
+                    "description": "The id of the deal, one in a list."
+                  },
+                  "vals": {
+                    "type": "object",
+                    "description": "Each field to change, with its new value.",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "description": "The deal's title."
+                      },
+                      "stage_id": {
+                        "type": "integer",
+                        "description": "The pipeline stage, by id."
+                      },
+                      "expected_revenue": {
+                        "type": "number",
+                        "description": "In the company's currency."
+                      },
+                      "probability": {
+                        "type": "number",
+                        "description": "Odoo's percent, 0 to 100: 65, not 0.65."
+                      },
+                      "date_deadline": {
+                        "type": "string",
+                        "description": "The expected closing day, `YYYY-MM-DD`."
+                      },
+                      "user_id": {
+                        "type": "integer",
+                        "description": "The salesperson's Odoo user id. Odoo emails somebody newly put on a deal."
+                      },
+                      "priority": {
+                        "type": "string",
+                        "enum": [
+                          "0",
+                          "1",
+                          "2",
+                          "3"
+                        ],
+                        "description": "Odoo's stars: 0 low, 1 medium, 2 high, 3 very high."
+                      }
+                    }
+                  },
+                  "context": {
+                    "type": "object",
+                    "properties": {
+                      "deal": {
+                        "type": "string",
+                        "description": "The deal's title and whether it is open, won, lost or archived, for whoever approves the call. Odoo ignores it."
+                      },
+                      "customer": {
+                        "type": "string",
+                        "description": "Whose deal it is, for whoever approves the call. Odoo ignores it."
+                      },
+                      "becomes": {
+                        "type": "string",
+                        "description": "What the fields will hold, a stage or salesperson by name, and whether the stage means won, for whoever approves the call. Odoo ignores it."
+                      },
+                      "was": {
+                        "type": "string",
+                        "description": "What the fields held when the call was made, for whoever approves it. Odoo ignores it."
+                      }
+                    },
+                    "required": [
+                      "deal",
+                      "customer",
+                      "becomes",
+                      "was"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "True when written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "OdooApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "Odoo API key (Settings -> Users -> API Keys), sent as Authorization: Bearer."
+      }
+    }
+  }
+}

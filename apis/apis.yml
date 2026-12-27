@@ -9,9 +9,35 @@
 # Auth: an Odoo API key as a bearer token (Settings -> Users -> API Keys). One deployment-level
 # key in ODOO_API_KEY; the spec's bearer scheme tells the learner to inject it. The server URL
 # in the spec is the demo deployment's; a real install edits it — it is the one install-specific
-# fact this realm carries.
+# fact this realm carries, and odoo-writes.json holds it too.
+#
+# The five operations that change Odoo are not here but in odoo-writes.json, which realm.ts declares as the API
+# `odoowrites`: a method in wasm/ may only call an API that realm.ts declares, and not one with the realm's own
+# name. An operation is in one of the two documents and never in both, because
+# the host could then not tell which one a producer means, and would refuse the @Reads() methods. The searches
+# stay here because an API in realm.ts takes no POST as a read, which every one of them is.
 - url: odoo-json2.json
   name: odoo
   type: openapi
   auth: bearer
   token-env: ODOO_API_KEY
+  # Every operation of the spec, and none changes Odoo. JSON-2 is POST throughout, so a search is one too.
+  # Under operation-ids is what a method declared @Reads() may use through a producer; anyone who may call this
+  # API may call those without asking. No such method needs the others, so they stay under write-operation-ids
+  # and ask as before. An operation in neither list is not offered.
+  operation-ids:
+    - partnersSearchRead
+    - invoicesSearchRead
+    - leadsSearchRead
+    - messagesSearchRead
+    - activitySearchRead
+  write-operation-ids:
+    - ordersSearchRead
+    - calendarSearchRead
+    - fieldsGet
+    - invoicesSearchCount
+    - invoicesReadGroup
+    - ordersReadGroup
+    - partnersSearchCount
+    - leadsSearchCount
+    - leadsReadGroup
