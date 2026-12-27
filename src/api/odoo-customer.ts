@@ -30,7 +30,7 @@ export class OdooCustomer extends Entity<OdooWriteGateway> {
   website?: string;
 
 
-  /** Add an internal note to the customer's history. The customer never sees it and is never emailed. */
+  /** Add an internal note to the customer's history. It is for colleagues, and Odoo doesn't email it to the customer. */
   async addNote(text: string): Promise<number> {
     const r = await this.gateway.odoo.partnerMessagePost({
       ids: [odooId(this.id)], body: text, message_type: "comment",

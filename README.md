@@ -116,7 +116,7 @@ A customer or a deal found by a query can be worked on where it is found. `OdooC
 
 | Type | Method | Does |
 |---|---|---|
-| `OdooCustomer` | `addNote(text)` | an internal note in the customer's history; the customer never sees it and is never emailed |
+| `OdooCustomer` | `addNote(text)` | an internal note in the customer's history. It is for colleagues, and Odoo doesn't email it to the customer. |
 | | `scheduleFollowUp({summary, due, note?, assigneeUserId?, kind?})` | a to-do or a call to make, due on a date |
 | | `bookCall({title, start, minutes?, description?, sendInvitation?})` | a meeting with the customer; no invitation unless asked |
 | `OdooLead` | `scheduleFollowUp(...)` | the same, on a deal |

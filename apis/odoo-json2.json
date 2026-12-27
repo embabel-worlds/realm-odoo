@@ -504,6 +504,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
+                "additionalProperties": false,
                 "required": [
                   "ids",
                   "body",
@@ -521,7 +522,7 @@
                   },
                   "body": {
                     "type": "string",
-                    "description": "The note, as HTML or plain text."
+                    "description": "The note, as plain text: Odoo shows any HTML in it as typed."
                   },
                   "message_type": {
                     "type": "string",
@@ -538,11 +539,14 @@
         },
         "responses": {
           "200": {
-            "description": "The id of the posted message",
+            "description": "The id of the posted message, in a list",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "integer"
+                  "type": "array",
+                  "items": {
+                    "type": "integer"
+                  }
                 }
               }
             }
