@@ -99,7 +99,7 @@
       "post": {
         "operationId": "partnerActivitySchedule",
         "summary": "Schedule a follow-up activity (a to-do) on a customer",
-        "description": "Creates follow-up work against a customer, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It is assigned to nobody and nobody is told: Odoo would email whoever it was assigned to, a customer's portal login included, so an assignee is given in Odoo.",
+        "description": "Creates follow-up work against a customer, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It takes no assignee, whom Odoo would email, a customer's portal login included: that is given in Odoo. If the activity type has a default user in Odoo, it is assigned to them and they are told.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {
@@ -173,7 +173,7 @@
       "post": {
         "operationId": "leadActivitySchedule",
         "summary": "Schedule a follow-up activity (a to-do) on a lead or opportunity",
-        "description": "Creates follow-up work against a lead or opportunity, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It is assigned to nobody and nobody is told: Odoo would email whoever it was assigned to, a customer's portal login included, so an assignee is given in Odoo.",
+        "description": "Creates follow-up work against a lead or opportunity, due on a date. Odoo's own scheduling method on the record, so no install-specific model id is needed. It takes no assignee, whom Odoo would email, a customer's portal login included: that is given in Odoo. If the activity type has a default user in Odoo, it is assigned to them and they are told.",
         "x-embabel-effect": {
           "system": "Odoo",
           "subject": {

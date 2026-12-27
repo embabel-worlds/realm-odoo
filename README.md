@@ -179,13 +179,20 @@ after a no, change the title or the time. (If the customer's name or address cha
 The owner sees the customer's name and address and the start in UTC, or the deal's title and customer and what the
 fields hold and will hold, as the method read them from Odoo when it was called. They are sent along in `context`,
 which Odoo ignores. A request's one line cuts a long value short; open the request to see all of it. A new stage or
-salesperson is named from the deals that have it, and shown as unknown, with its id, when none has.
+salesperson is named from the deals that have it, and shown as unknown, with its id, when none has. The request also says
+when the new stage means won, which it can only tell from a deal already in it.
 
 `update` asks again when the deal has changed since the last time it was asked, even back to what it was, so the same
 values can be set again months later. After a yes it therefore answers `unchanged`, not `approved`. An approved update
 is written as it was asked for, over whatever anybody wrote to those fields in the meantime; the others are left
-alone, except what Odoo moves itself. A stage that means won also sets the probability to 100, puts an archived deal
-back and dates its closing; any other stage lets Odoo work out a probability it was working out itself; a probability of 100 dates the closing, and one below clears that date.
+alone, except what Odoo moves itself:
+
+- A stage that means won sets the probability to 100, puts an archived deal back and dates its closing. `update` therefore
+  refuses any other probability for a deal in such a stage or moving to one.
+- Any other stage clears the closing date, and lets Odoo work out a probability it was working out itself.
+- A probability of 100 dates the closing, and one between 0 and 100 clears that date.
+- A new salesperson who isn't in the deal's sales team brings their own, and a stage closed to that team becomes the
+  first one open to it. The request can't say so: the realm doesn't read who is in which team.
 
 Someone messaging the owner's assistant, or an agent with no authority to act, has any of them held for
 the owner first, and then sees that request (`requested`, `status`) instead. There `approved` means the call was
@@ -213,13 +220,14 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   - `partnerMessagePost`: an internal note on a customer, in plain text. The customer never sees it: the operation
     takes no subtype, and without one Odoo makes it an internal note.
   - `partnerActivitySchedule` and `leadActivitySchedule`: a to-do on a customer or a deal, due on
-    a day and assigned to nobody. Odoo emails whoever a follow-up is assigned to, a customer's portal login
-    included, so a person assigns it in Odoo.
+    a day. Odoo emails whoever a follow-up is assigned to, a customer's portal login included, so it takes no
+    assignee: a person assigns it in Odoo. If the to-do or call activity type has a default user in Odoo, it is theirs.
 
   `odooasked` (`odoo-asked.json`) says `approval: always`: the owner is asked before every one, whoever calls the
   method and whatever they may do otherwise:
   - `calendarEventCreate`: a meeting, such as a call with the customer. Odoo emails the attendees an invitation
-    unless `context` says `no_mail_to_attendees: true`, as `bookCall` does unless asked to invite.
+    unless `context` says `no_mail_to_attendees: true`, and a Google calendar synced with it unless `send_updates: false`.
+    `bookCall` says both unless asked to invite.
   - `leadWrite`: overwrite a deal's `name`, `stage_id`, `expected_revenue`, `probability` (0 to 100),
     `date_deadline`, `user_id` or `priority`.
 
@@ -242,7 +250,7 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   - `odoo_calendarEventCreate` and `odoo_leadWrite` are gone, and a routine that calls one fails: use `bookCall` and
     `update`. They book for one customer and change only the fields above.
   - Notes and follow-ups now begin with `odoorecords_` instead of `odoo_`. A routine that calls an old name fails.
-    A follow-up no longer takes `user_id`: assign it in Odoo.
+    A follow-up no longer takes `user_id`, which is ignored, nor the method `assigneeUserId`, which is refused: assign it in Odoo.
   - An agent's authority that names an old one no longer covers anything, and its default applies instead. An agent
     that was to ask before `odoo_partnerMessagePost`, `odoo_partnerActivitySchedule` or
     `odoo_leadActivitySchedule`, or never to call it, may now write notes and follow-ups at once if its default is
@@ -261,10 +269,16 @@ billing realm, say) is installed beside this one. A new class keeps the prefix.
   don't say it, so give the realm a key of a user of its own if readers should tell them from a person's.
 
   **Who hears of it.** Not the customer, for a note or a follow-up. A colleague hears of a note if they follow
-  the customer and chose to hear of notes. Somebody put on a deal hears of that. The
-  customer hears of a meeting when they are invited, and may hear of later changes made to it in Odoo. If
-  the key's user syncs their Odoo calendar with Google or Outlook, that calendar may send its own invitation even
-  when Odoo sends none.
+  the customer and chose to hear of notes, and of a follow-up if they are the default user of its activity type. A deal's
+  new salesperson is emailed, and so are followers of the deal who chose to hear of its stages: a customer only if somebody
+  in Odoo set that for them. The customer hears of a meeting when they are invited, unless it has begun by the time it is
+  approved, and may hear of later changes made to it in Odoo. The invitation holds the description, and the name, address
+  and phone of the key's user.
+
+  If the key's user syncs their Odoo calendar with Outlook, Outlook invites the customer whatever the request says; so may
+  Google, if its first try fails and Odoo repeats it later. And whatever your own Odoo adds, such as automation rules or
+  Enterprise apps, runs on these writes as on anybody's, notes and follow-ups included: a rule that emails the customer
+  at a new stage does so here. The realm can't see those, so no request mentions them.
 
   `tests/verify-writes.sh` calls the three direct operations and the two methods that ask through the
   appliance, reconciles the result against Odoo, and undoes it; `verify.sh` runs it only with `VERIFY_WRITES=1`.

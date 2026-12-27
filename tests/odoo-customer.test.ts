@@ -31,6 +31,15 @@ describe("OdooCustomer", () => {
     ]);
   });
 
+  it("refuses an assignee, which it no longer takes, rather than leave the caller believing in one", async () => {
+    const partnerActivitySchedule = vi.fn(async () => [7]);
+    const c = customer({ partnerActivitySchedule });
+    await expect(c.scheduleFollowUp({ summary: "Chase", due: "2026-10-15", assigneeUserId: 9 } as never)).rejects.toThrow(/cannot be assigned here.*nothing was scheduled/);
+    expect(partnerActivitySchedule).not.toHaveBeenCalled();
+    await c.scheduleFollowUp({ summary: "Chase", due: "2026-10-15", assigneeUserId: null } as never);
+    expect(partnerActivitySchedule).toHaveBeenCalledOnce();
+  });
+
   it("books a call in UTC, half an hour by default, and says so and whether the customer is invited", async () => {
     const calendarEventCreate = vi.fn(async () => [91]);
     const c = customer({ calendarEventCreate });
@@ -38,9 +47,9 @@ describe("OdooCustomer", () => {
     await c.bookCall({ title: "Escalation", start: "2026-10-20T10:00:00-04:00", minutes: 60, sendInvitation: true });
     expect(calendarEventCreate.mock.calls).toEqual([
       [{ body: { vals_list: [{ name: "Renewal call", start: "2026-10-20 15:00:00", stop: "2026-10-20 15:30:00", partner_ids: [12114] }],
-                 context: { invites: "nobody", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 15:00:00 UTC, for 30 minutes", no_mail_to_attendees: true } } }],
+                 context: { invites: "nobody", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 15:00 UTC, for 30 minutes", no_mail_to_attendees: true, send_updates: false } } }],
       [{ body: { vals_list: [{ name: "Escalation", start: "2026-10-20 14:00:00", stop: "2026-10-20 15:00:00", partner_ids: [12114] }],
-                 context: { invites: "the customer", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 14:00:00 UTC, for 60 minutes", no_mail_to_attendees: false } } }],
+                 context: { invites: "the customer", customer: "Acme Corp <ap@acme.example>", when: "2026-10-20 14:00 UTC, for 60 minutes", no_mail_to_attendees: false, send_updates: true } } }],
     ]);
   });
 

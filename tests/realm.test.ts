@@ -184,6 +184,13 @@ describe("the operations that write", () => {
     }
   });
 
+  // Odoo's own switch stops only Odoo's email. A synced Google calendar invites the attendees too, unless told not to.
+  it("requires both switches that keep a meeting from being emailed to the customer", () => {
+    const { properties, required } = bodyOf("calendarEventCreate").properties.context;
+    expect(required).toEqual(expect.arrayContaining(["no_mail_to_attendees", "send_updates"]));
+    for (const name of ["no_mail_to_attendees", "send_updates"]) expect(properties[name].type).toBe("boolean");
+  });
+
   it("lets a deal be changed only in the fields update() can say the old value of", () => {
     const [, table] = /const CHANGES.* = \{\n([\s\S]*?)\n\};/.exec(commandsSource) ?? [];
     expect([...table.matchAll(/^ {2}(\w+): \{/gm)].map(([, field]) => field)).toEqual(Object.keys(bodyOf("leadWrite").properties.vals.properties));
@@ -212,7 +219,7 @@ describe("the operations that write", () => {
         approval: "always", system: "Odoo", writes: "book a meeting",
         reversible: "partly: the event can be deleted, an invitation already sent cannot",
         idempotencyKey: ["vals_list.name", "vals_list.start", "vals_list.partner_ids"],
-        sensitive: "unless it says no_mail_to_attendees true, Odoo emails the attendees an invitation; a calendar synced with Google may send its own either way",
+        sensitive: "the attendees are emailed an invitation unless invites says nobody; an Outlook calendar synced with Odoo invites them either way",
       },
       leadWrite: {
         approval: "always", ...on("deal"), writes: "overwrite fields on a deal",

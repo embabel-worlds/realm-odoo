@@ -136,7 +136,9 @@ function dayOf(v: unknown, what: string): string {
   return day;
 }
 
-function activityBody(id: number, f: FollowUp) {
+function activityBody(id: number, f: FollowUp & { assigneeUserId?: unknown }) {
+  /* It did take one, and a caller who still gives it would believe that somebody was told. */
+  if (f?.assigneeUserId != null) throw new Error("a follow-up cannot be assigned here, only in Odoo by a person, so nothing was scheduled");
   return {
     ids: [id],
     summary: someText(f?.summary, "a follow-up's summary"),
@@ -154,7 +156,7 @@ const DEAL_NOW = `${DEAL} OPTIONAL MATCH (l:OdooLead)-[:LEAD_OF]->(c:OdooCustome
 /* What each field a deal can be changed in takes, and how the owner is told what it holds, before the change and after. */
 const CHANGES: Record<keyof DealChange, { takes: string; ok: (v: unknown) => boolean; held: (now: Row) => string }> = {
   name: { takes: "some text", ok: (v) => typeof v === "string" && v.trim() !== "", held: (now) => `name ${JSON.stringify(text(now.name))}` },
-  stage_id: { takes: "a stage's id", ok: isId, held: (now) => `stage ${named(now.stage, now.stage_id)}` },
+  stage_id: { takes: "a stage's id", ok: isId, held: (now) => `stage ${named(now.stage, now.stage_id)}${now.wins ? ", which means won" : ""}` },
   expected_revenue: { takes: "a number", ok: (v) => typeof v === "number" && Number.isFinite(v), held: (now) => `expected revenue ${num(now.expected_revenue) ?? "none"} ${text(now.currency) ?? ""}`.trim() },
   probability: { takes: "Odoo's percent, 0 to 100 (65, not 0.65)", ok: (v) => typeof v === "number" && (v === 0 || (v >= 1 && v <= 100)), held: (now) => `probability ${num(now.probability) ?? "none"}` },
   date_deadline: { takes: "a day, YYYY-MM-DD", ok: (v) => dayOf(v, "date_deadline") !== "", held: (now) => `closing on ${text(now.date_deadline) ?? "no day"}` },
@@ -172,13 +174,13 @@ function named(name: unknown, id: unknown): string {
 
 /**
  * The name of a stage or a salesperson, from a deal that has it: Odoo's request holds only the id. Said to be unknown
- * when no deal has it.
+ * when no deal has it. `won` is whether that deal is won, as Odoo has every deal in a stage that means won.
  */
-async function nameOf(gateway: unknown, id: "stage_id" | "user_id", name: "stage" | "ownerName", value: unknown): Promise<string | null> {
-  if (value === undefined) return null;
+async function nameOf(gateway: unknown, id: "stage_id" | "user_id", name: "stage" | "ownerName", value: unknown): Promise<{ name: string | null; won: boolean }> {
+  if (value === undefined) return { name: null, won: false };
   const rows = await read(gateway, `the name of ${id} ${value}`,
-    `MATCH (book:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.${id} = $id RETURN l.${name} AS name, l.expected_revenue AS worth ORDER BY worth DESC LIMIT 1`, { id: value });
-  return text(rows[0]?.name) ?? "of unknown name, as no deal has it";
+    `MATCH (book:OdooBook {scope:'all'})-[:HAS_ANY_LEAD]->(l:OdooLead) WHERE l.${id} = $id RETURN l.${name} AS name, l.status AS status, l.expected_revenue AS worth ORDER BY worth DESC LIMIT 1`, { id: value });
+  return { name: text(rows[0]?.name) ?? "of unknown name, as no deal has it", won: rows[0]?.status === "won" };
 }
 
 /** The one record a command is about, read from Odoo rather than taken from the object, which the caller supplies. */
@@ -222,12 +224,12 @@ export class OdooCustomerCommands extends Navigable {
     }));
   }
 
-  /** Schedule follow-up work on the customer, due on a day and assigned to nobody: a person assigns it in Odoo. It is scheduled at once, without asking the owner, and again each time it is called. */
+  /** Schedule follow-up work on the customer, due on a day. It takes no assignee: a person assigns it in Odoo, unless its activity type has a default user there, who is then told. It is scheduled at once, without asking the owner, and again each time it is called. */
   async scheduleFollowUp(followUp: FollowUp): Promise<CreatedOutcome> {
     return created(await odoo(this.gateway).partnerActivitySchedule({ body: activityBody(odooId(this.id), followUp) }));
   }
 
-  /** Book a call with the customer in Odoo's calendar. Odoo emails no invitation unless asked for. The owner is asked every time: until they approve, nothing is booked and the answer is `sent: false`, `status: "pending"`. Calling again with the same details books nothing and says where that request stands: `approved` means it was booked when they approved it, even long ago. */
+  /** Book a call with the customer in Odoo's calendar. The customer is emailed no invitation unless asked for, except by an Outlook calendar synced with Odoo. The owner is asked every time: until they approve, nothing is booked and the answer is `sent: false`, `status: "pending"`. Calling again with the same details books nothing and says where that request stands: `approved` means it was booked when they approved it, even long ago. */
   async bookCall(call: CallBooking): Promise<CreatedOutcome> {
     const title = someText(call?.title, "a call's title");
     /* Only this form: a Date also takes 01/02/2027, as an American day, and moves February 30 to March. */
@@ -254,8 +256,10 @@ export class OdooCustomerCommands extends Navigable {
           invites: call.sendInvitation === true ? "the customer" : "nobody",
           customer: `${text(c.name) ?? id} ${email ? `<${email}>` : "(no email address)"}`,
           /* Odoo's own `start` and `stop` don't say that they are UTC. */
-          when: `${odooDateTime(start)} UTC, for ${minutes} minutes`,
+          when: `${odooDateTime(start).slice(0, 16)} UTC, for ${minutes} minutes`,
           no_mail_to_attendees: call.sendInvitation !== true,
+          /* The same, for the Google calendar of the key's user when Odoo syncs it: it would invite the customer itself. */
+          send_updates: call.sendInvitation === true,
         },
       },
     }));
@@ -264,13 +268,13 @@ export class OdooCustomerCommands extends Navigable {
 
 /** What can be done to a deal once found. */
 export class OdooLeadCommands extends Navigable {
-  /** Schedule follow-up work on the deal, due on a day and assigned to nobody: a person assigns it in Odoo. It is scheduled at once, without asking the owner, and again each time it is called. */
+  /** Schedule follow-up work on the deal, due on a day. It takes no assignee: a person assigns it in Odoo, unless its activity type has a default user there, who is then told. It is scheduled at once, without asking the owner, and again each time it is called. */
   async scheduleFollowUp(followUp: FollowUp): Promise<CreatedOutcome> {
     return created(await odoo(this.gateway).leadActivitySchedule({ body: activityBody(odooId(this.id), followUp) }));
   }
 
   /**
-   * Overwrite fields on the deal: title, stage, expected revenue, probability (a percent), expected closing day, salesperson, priority. The owner is asked every time, and shown the deal, its customer and what the fields hold now: until they approve, nothing is changed and the answer is `sent: false`, `status: "pending"`. An approved change is written as it was asked for, whatever became of the deal in between. Calling again asks nobody while the deal is as it was, and says where that request stands, or `unchanged` once the deal has these values. If it has changed back since they approved, they are asked again.
+   * Overwrite fields on the deal: title, stage, expected revenue, probability (a percent), expected closing day, salesperson, priority. The owner is asked every time, and shown the deal, its customer and what the fields hold now: until they approve, nothing is changed and the answer is `sent: false`, `status: "pending"`. An approved change is written as it was asked for, whatever became of the deal in between. A stage that means won also sets the probability to 100, so no other can be given with it. A new salesperson is emailed, and may bring their own sales team, and with it another stage. Calling again asks nobody while the deal is as it was, and says where that request stands, or `unchanged` once the deal has these values. If it has changed back since they approved, they are asked again.
    */
   async update(fields: DealChange): Promise<UpdateOutcome> {
     /* In one order whatever the caller's, so that the same change asked for twice is one request. */
@@ -288,10 +292,16 @@ export class OdooLeadCommands extends Navigable {
       return { sent: false, status: "unchanged", request: null, note: "the deal holds these values already, so nobody was asked and nothing was sent", was };
     }
     const vals = Object.fromEntries(changes);
-    const becomes = said({ ...now, ...vals, stage: await nameOf(this.gateway, "stage_id", "stage", vals.stage_id), owner: await nameOf(this.gateway, "user_id", "ownerName", vals.user_id) });
+    const stage = await nameOf(this.gateway, "stage_id", "stage", vals.stage_id);
+    /* Odoo would write 100 over it, or refuse it, and either only after the owner approved something else. */
+    if (vals.probability !== undefined && vals.probability !== 100 && (vals.stage_id === undefined ? now.status === "won" : stage.won)) {
+      throw new Error("the deal's stage means won, where Odoo keeps the probability at 100, so nothing was sent");
+    }
+    const owner = await nameOf(this.gateway, "user_id", "ownerName", vals.user_id);
+    const becomes = said({ ...now, ...vals, stage: stage.name, wins: stage.won, owner: owner.name });
     const context = {
       deal: `${text(now.name) ?? id} (${text(now.status) ?? "status unknown"})`,
-      customer: text(now.customer_id) === null ? "none" : named(now.customer, now.customer_id),
+      customer: text(now.customer) ?? named(null, now.customer_id),
       becomes,
       was,
     };

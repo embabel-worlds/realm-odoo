@@ -83,6 +83,8 @@ realm's write operations. `neighbors()` only reads, and says so.
   approved for the first, and nothing would be written. If that happens all the same, because the deal has changed back, it
   asks again and names the earlier request. A deal that holds the values already gives
   `unchanged`, and nobody is asked.
+- A stage that means won holds the probability at 100, so `update` refuses another one with it. Whether a stage means won is
+  read from a deal in it, together with its name.
 - `probability` is Odoo's percent there, while a deal's own `probability` is a fraction, so a value between 0
   and 1 is refused.
 - `partner_ids` is a plain list of ids, which Odoo's calendar takes as the attendees to set. Its other form,

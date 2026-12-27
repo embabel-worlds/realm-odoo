@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from "vitest";
 import { OdooLead } from "../wasm/handlers";
 import { entityForTest } from "./realm-types";
 
-/** The names other deals give the stages and salespeople. */
-const names: Record<string, string> = { stage_id4: "Won", user_id7: "Ann Rep" };
+/** What another deal says of a stage or a salesperson: the name, and whether that deal is won. */
+const others: Record<string, object> = { stage_id2: { name: "Qualified", status: "open" }, stage_id4: { name: "Signed", status: "won" }, user_id7: { name: "Ann Rep", status: "won" } };
 /** A deal as the realm's query gives it. */
 const now = { customer_id: 42, customer: "Wayne Corp", status: "open", currency: "USD", name: "Wayne - Renewal", stage_id: 3, stage: "Proposition", expected_revenue: 1000, probability: 25, date_deadline: "2026-06-20", user_id: 6, owner: "Mia Rep", priority: "1" };
 const bare = { customer_id: null, customer: null, status: "lost", currency: "USD", name: "Bare", stage_id: null, stage: null, expected_revenue: 0, probability: 0, date_deadline: null, user_id: null, owner: null, priority: null };
@@ -12,13 +12,17 @@ const bare = { customer_id: null, customer: null, status: "lost", currency: "USD
 function lead(odoorecords: Record<string, (args: any) => any>, rows: object[] = [now]) {
   return entityForTest(OdooLead, { id: "4054", title: "Named by the caller" }, { odoorecords, odooasked: odoorecords, realm: { query: async ({ cypher, params }: { cypher: string; params: { id: unknown } }) => {
     const by = /WHERE l\.(stage_id|user_id) = /.exec(cypher)?.[1];
-    return { rows: by ? [{ name: names[by + params.id] }] : rows };
+    return { rows: by ? [others[by + params.id]].filter(Boolean) : rows };
   } } });
 }
 
 const pending = { held: true, request: "req_1", requested: "req_1", status: "pending", note: "it is pending" };
 
 describe("OdooLead", () => {
+  it("refuses an assignee on a follow-up", async () => {
+    await expect(lead({}).scheduleFollowUp({ summary: "x", due: "2026-10-18", assigneeUserId: 9 } as never)).rejects.toThrow(/cannot be assigned here/);
+  });
+
   it("schedules a follow-up on the deal", async () => {
     const leadActivitySchedule = vi.fn(async () => [12]);
     expect(await lead({ leadActivitySchedule }).scheduleFollowUp({ summary: "Send the revised quote", due: "2026-10-18" }))
@@ -30,11 +34,11 @@ describe("OdooLead", () => {
 
   it("changes the named fields and nothing else, and shows the owner whose deal it is, what they held and what they will hold", async () => {
     const leadWrite = vi.fn(async () => pending);
-    expect(await lead({ leadWrite }).update({ probability: 20, stage_id: 4 }))
+    expect(await lead({ leadWrite }).update({ probability: 20, stage_id: 2 }))
       .toEqual({ sent: false, status: "pending", request: "req_1", note: "it is pending", was: "probability 25, stage Proposition (3)" });
     expect(leadWrite).toHaveBeenCalledExactlyOnceWith({
-      body: { ids: [4054], vals: { probability: 20, stage_id: 4 }, context: {
-        deal: "Wayne - Renewal (open)", customer: "Wayne Corp (42)", becomes: "probability 20, stage Won (4)", was: "probability 25, stage Proposition (3)",
+      body: { ids: [4054], vals: { probability: 20, stage_id: 2 }, context: {
+        deal: "Wayne - Renewal (open)", customer: "Wayne Corp", becomes: "probability 20, stage Qualified (2)", was: "probability 25, stage Proposition (3)",
       } },
     });
   });
@@ -47,6 +51,26 @@ describe("OdooLead", () => {
     };
     expect(await shown(bare)).toEqual({ deal: "Bare (lost)", customer: "none", becomes: "stage of unknown name, as no deal has it (99)", was: "stage none" });
     expect(await shown({ ...now, customer: null })).toMatchObject({ customer: "(42)" });
+  });
+
+  it("says when the new stage means won, which moves more than the stage, and not of a salesperson with won deals", async () => {
+    const leadWrite = vi.fn(async (_: { body: { context: object } }) => pending);
+    await lead({ leadWrite }).update({ stage_id: 4, user_id: 7 });
+    expect(leadWrite.mock.calls[0][0].body.context).toMatchObject({ becomes: "stage Signed (4), which means won, salesperson Ann Rep (7)" });
+  });
+
+  // Odoo writes 100 over it with a stage that means won, and refuses it for a deal in one.
+  it("asks nobody for a probability a won deal cannot have", async () => {
+    const leadWrite = vi.fn(async () => pending);
+    const won = { ...now, status: "won", stage_id: 4, stage: "Signed", probability: 100 };
+    await expect(lead({ leadWrite }).update({ stage_id: 4, probability: 20 })).rejects.toThrow(/means won.*100/);
+    await expect(lead({ leadWrite }, [won]).update({ probability: 20 })).rejects.toThrow(/means won.*100/);
+    await expect(lead({ leadWrite }, [won]).update({ probability: 0, stage_id: 4 })).rejects.toThrow(/means won.*100/);
+    expect(leadWrite).not.toHaveBeenCalled();
+    await lead({ leadWrite }, [won]).update({ stage_id: 2, probability: 20 });
+    await lead({ leadWrite }).update({ stage_id: 4, probability: 100 });
+    await lead({ leadWrite }, [won]).update({ priority: "2" });
+    expect(leadWrite).toHaveBeenCalledTimes(3);
   });
 
   it("makes one request of one change, whatever the order of its fields", async () => {
@@ -69,7 +93,7 @@ describe("OdooLead", () => {
   });
 
   it("says what every field held, and that it held nothing", async () => {
-    const every = { name: "New", stage_id: 4, expected_revenue: 5.5, probability: 65, date_deadline: "2027-03-31", user_id: 7, priority: "3" } as const;
+    const every = { name: "New", stage_id: 2, expected_revenue: 5.5, probability: 65, date_deadline: "2027-03-31", user_id: 7, priority: "3" } as const;
     const { was } = await lead({ leadWrite: async () => pending }).update(every);
     expect(was).toBe('closing on 2026-06-20, expected revenue 1000 USD, name "Wayne - Renewal", priority 1, probability 25, stage Proposition (3), salesperson Mia Rep (6)');
     const before = await lead({ leadWrite: async () => pending }, [bare]).update(every);

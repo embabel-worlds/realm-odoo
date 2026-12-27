@@ -32,7 +32,7 @@
       "post": {
         "operationId": "calendarEventCreate",
         "summary": "Book a calendar event, such as a call with a customer",
-        "description": "Creates a meeting in Odoo's calendar. Odoo emails each attendee an invitation unless `context` says `no_mail_to_attendees: true`. `context` also says in words who is meant, for whoever approves the call.",
+        "description": "Creates a meeting in Odoo's calendar. Odoo emails each attendee an invitation unless `context` says `no_mail_to_attendees: true`, and a Google calendar synced with it unless `send_updates: false`. `context` also says in words who is meant, for whoever approves the call.",
         "x-embabel-effect": {
           "approval": "always",
           "system": "Odoo",
@@ -43,7 +43,7 @@
             "vals_list.start",
             "vals_list.partner_ids"
           ],
-          "sensitive": "unless it says no_mail_to_attendees true, Odoo emails the attendees an invitation; a calendar synced with Google may send its own either way"
+          "sensitive": "the attendees are emailed an invitation unless invites says nobody; an Outlook calendar synced with Odoo invites them either way"
         },
         "requestBody": {
           "content": {
@@ -112,13 +112,18 @@
                       "no_mail_to_attendees": {
                         "type": "boolean",
                         "description": "true books it without Odoo emailing anyone."
+                      },
+                      "send_updates": {
+                        "type": "boolean",
+                        "description": "false has a Google calendar synced with Odoo email no one either."
                       }
                     },
                     "required": [
                       "invites",
                       "customer",
                       "when",
-                      "no_mail_to_attendees"
+                      "no_mail_to_attendees",
+                      "send_updates"
                     ]
                   }
                 }
@@ -147,7 +152,7 @@
       "post": {
         "operationId": "leadWrite",
         "summary": "Change fields on a lead or opportunity",
-        "description": "Edits a deal in place: the fields given are overwritten and the others left, except those Odoo itself moves with them. A stage that means won also sets the probability to 100, puts an archived deal back and dates its closing.",
+        "description": "Edits a deal in place: the fields given are overwritten and the others left, except those Odoo itself moves with them. A stage that means won also sets the probability to 100, puts an archived deal back and dates its closing. A new salesperson may bring their own sales team, and with it another stage.",
         "x-embabel-effect": {
           "approval": "always",
           "system": "Odoo",
@@ -233,7 +238,7 @@
                       },
                       "becomes": {
                         "type": "string",
-                        "description": "What the fields will hold, a stage or salesperson by name, for whoever approves the call. Odoo ignores it."
+                        "description": "What the fields will hold, a stage or salesperson by name, and whether the stage means won, for whoever approves the call. Odoo ignores it."
                       },
                       "was": {
                         "type": "string",

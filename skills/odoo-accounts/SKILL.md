@@ -51,12 +51,12 @@ Pass `{ asOf: "YYYY-MM-DD" }` to judge as of a day; the default is today. Only t
 | book a call with the customer | `await c.bookCall({ title, start, minutes?, description?, sendInvitation? })`; `start` like `2027-01-20T15:00:00+10:00`, UTC without an offset | every time |
 | change a deal | `await l.update({ probability: 65 })`; also `name`, `stage_id`, `expected_revenue`, `date_deadline`, `user_id`, `priority` | every time |
 
-- A note or a follow-up goes out at once, and again on every call: call once. A follow-up is assigned to nobody: if it is meant for someone, say that a person has to assign it in Odoo.
+- A note or a follow-up goes out at once, and again on every call: call once. A follow-up takes no assignee: if it is meant for someone, say that a person has to assign it in Odoo.
 - Read `sent` in the answer. `sent: false` with `status: "pending"` means the owner has been asked and **nothing has gone out**: say it is waiting for their approval, never that it is booked or changed. Don't reword it and call again: that asks a second time, and both could be sent. The same call again is safe: it says `approved` (sent once, when they approved it; this call sent nothing), `rejected` (`note` says why), `unknown` (look in Odoo) or, for a deal, `unchanged` (it holds these values already). If it asks again after the owner approved, that request failed and nothing was sent: check that `ODOO_API_KEY` is set under Settings → Keys.
 - `update` takes `probability` as a percent (65), while `l.probability` is a fraction (0.65). Its answer's `was` is what the fields held: tell the person.
 - `sendInvitation: true` has Odoo email the customer, once the owner approves. Give it only when the person asked for an invitation.
 - An answer with `requested` instead of `sent` means the call itself is held for the owner, a note included, and this call did nothing. `pending`: it waits. `approved`: it was done when they approved it, not now. `unknown`, for a booking or an update: what it asks for may still wait for the owner.
-- When a call fails, the error gives no reason. Nothing was sent if an argument was wrong (no text, a day that isn't `YYYY-MM-DD`, a `start` in another form, `probability` between 0 and 1) or Odoo has no such record. A note or follow-up may still have gone out: look in Odoo.
+- When a call fails, the error gives no reason. Nothing was sent if an argument was wrong (no text, a day that isn't `YYYY-MM-DD`, a `start` in another form, `probability` between 0 and 1, or under 100 in a stage that means won, an assignee for a follow-up) or Odoo has no such record. A note or follow-up may still have gone out: look in Odoo.
 
 ## Rules
 
