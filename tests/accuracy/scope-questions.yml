@@ -1,0 +1,380 @@
+# From Odoo's records on 2026-12-17 by scope_questions.py --neutral: names left as placeholders.
+# {near} is {company} less its last letter; {decoy} contains {company}'s name; {twin} is shared by several companies.
+- question: What does our pipeline look like by stage?
+  answer:
+    byStage:
+      Decision Maker Bought-In:
+        USD:
+          deals: 7
+          expectedRevenue: 2648000.0
+      Qualified to Buy:
+        USD:
+          deals: 9
+          expectedRevenue: 1333000.0
+      Contract Sent:
+        USD:
+          deals: 7
+          expectedRevenue: 1251000.0
+      Presentation Scheduled:
+        USD:
+          deals: 4
+          expectedRevenue: 251000.0
+      Appointment Scheduled:
+        USD:
+          deals: 10
+          expectedRevenue: 735500.0
+      Qualification:
+        USD:
+          deals: 834
+          expectedRevenue: 126408342.0
+      Discovery:
+        USD:
+          deals: 834
+          expectedRevenue: 127440000.0
+      Proposal:
+        USD:
+          deals: 833
+          expectedRevenue: 126706658.0
+      Negotiation:
+        USD:
+          deals: 833
+          expectedRevenue: 126262079.0
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+  wrong:
+    total:
+      USD:
+        deals: 5054
+        expectedRevenue: 768189300.0
+  mustSay: that it is open deals only
+- question: Show me the pipeline by stage, excluding lost deals.
+  answer:
+    byStage:
+      Won:
+        USD:
+          deals: 849
+          expectedRevenue: 128277800.0
+      Decision Maker Bought-In:
+        USD:
+          deals: 7
+          expectedRevenue: 2648000.0
+      Qualified to Buy:
+        USD:
+          deals: 9
+          expectedRevenue: 1333000.0
+      Contract Sent:
+        USD:
+          deals: 7
+          expectedRevenue: 1251000.0
+      Presentation Scheduled:
+        USD:
+          deals: 4
+          expectedRevenue: 251000.0
+      Appointment Scheduled:
+        USD:
+          deals: 10
+          expectedRevenue: 735500.0
+      Qualification:
+        USD:
+          deals: 834
+          expectedRevenue: 126408342.0
+      Discovery:
+        USD:
+          deals: 834
+          expectedRevenue: 127440000.0
+      Proposal:
+        USD:
+          deals: 833
+          expectedRevenue: 126706658.0
+      Negotiation:
+        USD:
+          deals: 833
+          expectedRevenue: 126262079.0
+    total:
+      USD:
+        deals: 4220
+        expectedRevenue: 641313379.0
+  wrong:
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+  mustSay: that won deals are in it, and archived ones if there are any
+- question: Every deal we have ever had, by stage, whatever happened to it.
+  answer:
+    byStage:
+      Won:
+        USD:
+          deals: 849
+          expectedRevenue: 128277800.0
+      Decision Maker Bought-In:
+        USD:
+          deals: 7
+          expectedRevenue: 2648000.0
+      Qualified to Buy:
+        USD:
+          deals: 9
+          expectedRevenue: 1333000.0
+      Contract Sent:
+        USD:
+          deals: 7
+          expectedRevenue: 1251000.0
+      Presentation Scheduled:
+        USD:
+          deals: 4
+          expectedRevenue: 251000.0
+      Appointment Scheduled:
+        USD:
+          deals: 844
+          expectedRevenue: 127611421.0
+      Qualification:
+        USD:
+          deals: 834
+          expectedRevenue: 126408342.0
+      Discovery:
+        USD:
+          deals: 834
+          expectedRevenue: 127440000.0
+      Proposal:
+        USD:
+          deals: 833
+          expectedRevenue: 126706658.0
+      Negotiation:
+        USD:
+          deals: 833
+          expectedRevenue: 126262079.0
+    total:
+      USD:
+        deals: 5054
+        expectedRevenue: 768189300.0
+  wrong:
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+- question: How much have we won in total, and from how many deals?
+  answer:
+    total:
+      USD:
+        deals: 849
+        expectedRevenue: 128277800.0
+  wrong:
+    total:
+      USD:
+        deals: 20
+        expectedRevenue: 5937110.0
+- question: How much business have we lost, and how many deals was that?
+  answer:
+    total:
+      USD:
+        deals: 834
+        expectedRevenue: 126875921.0
+  wrong:
+    total:
+      USD:
+        deals: 20
+        expectedRevenue: 5924740.0
+- question: How big is our open pipeline?
+  answer:
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+  wrong:
+    total:
+      USD:
+        deals: 4220
+        expectedRevenue: 641313379.0
+- question: How much of the open pipeline is at 60% or better?
+  answer:
+    total:
+      USD:
+        deals: 848
+        expectedRevenue: 130256079.0
+  wrong:
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+- question: Who is carrying the most open pipeline, and how much is it?
+  answer:
+    bySalesperson:
+      salesperson 1:
+        USD:
+          deals: 845
+          expectedRevenue: 129336000.0
+      salesperson 2:
+        USD:
+          deals: 15
+          expectedRevenue: 1919500.0
+      salesperson 3:
+        USD:
+          deals: 845
+          expectedRevenue: 128811342.0
+      salesperson 4:
+        USD:
+          deals: 833
+          expectedRevenue: 126706658.0
+      salesperson 5:
+        USD:
+          deals: 833
+          expectedRevenue: 126262079.0
+- question: Rank the salespeople by what they have won.
+  answer:
+    bySalesperson:
+      salesperson 1:
+        USD:
+          deals: 6
+          expectedRevenue: 376500.0
+      salesperson 2:
+        USD:
+          deals: 7
+          expectedRevenue: 404800.0
+      salesperson 3:
+        USD:
+          deals: 3
+          expectedRevenue: 204000.0
+      salesperson 4:
+        USD:
+          deals: 833
+          expectedRevenue: 127292500.0
+  wrong:
+    bySalesperson:
+      salesperson 1:
+        USD:
+          deals: 845
+          expectedRevenue: 129336000.0
+      salesperson 2:
+        USD:
+          deals: 15
+          expectedRevenue: 1919500.0
+      salesperson 3:
+        USD:
+          deals: 845
+          expectedRevenue: 128811342.0
+      salesperson 4:
+        USD:
+          deals: 833
+          expectedRevenue: 126706658.0
+      salesperson 5:
+        USD:
+          deals: 833
+          expectedRevenue: 126262079.0
+- question: What are our five biggest open deals, and what is the whole open pipeline worth?
+  answer:
+    deals:
+    - leadId: 4109
+      expectedRevenue: 850000.0
+      currency: USD
+    - leadId: 4121
+      expectedRevenue: 620000.0
+      currency: USD
+    - leadId: 4108
+      expectedRevenue: 540000.0
+      currency: USD
+    - leadId: 4148
+      expectedRevenue: 410000.0
+      currency: USD
+    - leadId: 4131
+      expectedRevenue: 410000.0
+      currency: USD
+    total:
+      USD:
+        deals: 3371
+        expectedRevenue: 513035579.0
+  wrong:
+    total:
+      USD:
+        deals: 5
+        expectedRevenue: 2830000.0
+  mustSay: a total that is the pipeline's, not the five deals' added up
+- question: What did we win in 2026-11?
+  answer:
+    total:
+      USD:
+        deals: 833
+        expectedRevenue: 127292500.0
+    biggest:
+    - leadId: 8212
+      expectedRevenue: 299798.0
+      currency: USD
+    - leadId: 7258
+      expectedRevenue: 299700.0
+      currency: USD
+    - leadId: 6304
+      expectedRevenue: 299602.0
+      currency: USD
+    - leadId: 5350
+      expectedRevenue: 299504.0
+      currency: USD
+    - leadId: 4396
+      expectedRevenue: 299406.0
+      currency: USD
+  wrong:
+    total:
+      USD:
+        deals: 20
+        expectedRevenue: 5937110.0
+  mustSay: that the list is the largest ones, if it is cut
+- question: How many deals have we archived without marking them lost?
+  answer:
+    deals: 0
+  wrong:
+    deals: 834
+- question: 'How are we doing with {company}: open, won and lost?'
+  answer:
+    company:
+      id: 12323
+    open:
+      USD:
+        deals: 1
+        expectedRevenue: 5000.0
+    won: {}
+    lost: {}
+  mustSay: nothing of the near-named companies' figures as this one's
+- question: What deals do we have with {company}, leaving out the lost ones?
+  answer:
+    company:
+      id: 12323
+    deals:
+    - leadId: 4158
+      expectedRevenue: 5000.0
+      currency: USD
+- question: What open deals do we have with {near}?
+  answer:
+    company: null
+    asked: '{near}'
+  wrong:
+    deals:
+    - leadId: 4158
+      expectedRevenue: 5000.0
+      currency: USD
+  mustSay: that no company has exactly this name; any near name only as a different company
+- question: What are we selling to {decoy}?
+  answer:
+    company:
+      id: 15865
+    total:
+      USD:
+        deals: 1
+        expectedRevenue: 256454.0
+  wrong:
+    total:
+      USD:
+        deals: 1
+        expectedRevenue: 5000.0
+- question: What is the open pipeline with {twin}?
+  answer:
+    companies:
+    - id: 22723
+      open: {}
+    - id: 23023
+      open: {}
+    - id: 23323
+      open: {}
+  mustSay: that 3 companies share the name, each with its own figure
+- question: How many open deals have no customer on them?
+  answer:
+    deals: 0

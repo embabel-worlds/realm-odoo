@@ -35,6 +35,10 @@
   expect: { nonEmpty: true }
 - question: "show me our open opportunities"
   expect: { nonEmpty: true }
+- question: "show the pipeline by stage, excluding lost deals"
+  expect: { matchesView: { name: OdooPipelineByStage, column: totalDealsInCurrency, args: { status: not_lost } } }
+- question: "every deal by stage, won and lost included"
+  expect: { matchesView: { name: OdooPipelineByStage, column: totalDealsInCurrency, args: { status: all } } }
 - question: "what is our biggest open opportunity"
   expect: { matchesView: { name: OdooOpenPipeline, column: expectedRevenue } }
 - question: "who still hasn't paid us"
@@ -73,6 +77,12 @@
   expect: { matchesView: { name: OdooMeetingBriefing, column: owed, args: { customer: "Qantas" } } }
 # Totals per stage and per salesperson are their own views: the pipeline view lists deals, and a
 # total over a listing capped at 100 would be a total of the top 100.
+- question: "how big is our open pipeline in total"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: expectedRevenue } }
+- question: "how many open deals do we have"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: openDeals } }
+- question: "how much pipeline is over 60% likely to close"
+  expect: { matchesView: { name: OdooOpenPipelineTotal, column: expectedRevenue, args: { minProbability: 60 } } }
 - question: "what is our pipeline by stage"
   expect: { matchesView: { name: OdooPipelineByStage, column: expectedRevenue } }
 - question: "how much pipeline is each salesperson carrying"
